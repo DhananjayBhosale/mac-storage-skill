@@ -1,0 +1,9 @@
+# Private, machine-specific overlay. Never commit it.
+local.md
+*.local.md
+
+.DS_Store
+*.swp
+*.swo
+.idea/
+.vscode/
