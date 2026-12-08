@@ -194,6 +194,8 @@ remove_path() {
 run_cmd() {
   desc=$1; cache_dir=$2; shift 2
   before=""; [ -n "$cache_dir" ] && [ -d "$cache_dir" ] && before=$(size_kb "$cache_dir")
+  # Nothing to gain from an empty cache.
+  [ "$before" = 0 ] && return 0
   if [ "$APPLY" != 1 ]; then
     record would_run "$before" "$cache_dir" "$desc"
     return 0
@@ -295,6 +297,8 @@ elif wanted "$TARGET"; then
     # find -exec du runs nothing when no file matches (xargs would measure the current folder).
     kb=$(find "$d" -type f -mtime +"$GRADLE_CACHE_DAYS" ! -name '*.lock' ! -name 'gc.properties' -exec du -k {} + 2>/dev/null | awk '{s+=$1} END{print s+0}')
     [ "${kb:-0}" -gt 0 ] || continue
+    if ! open_check; then skip "cannot check open files (lsof is missing)" "$d"; continue; fi
+    if is_open "$d"; then skip "a running process has it open" "$d"; continue; fi
     if [ "$APPLY" = 1 ]; then
       find "$d" -type f -mtime +"$GRADLE_CACHE_DAYS" ! -name '*.lock' ! -name 'gc.properties' -delete 2>/dev/null
       record removed "$kb" "$d" "entries older than $GRADLE_CACHE_DAYS days"
@@ -446,7 +450,15 @@ fi
 TARGET=docker
 if wanted "$TARGET" && have docker; then
   # The docker CLI can hang when its daemon is not running, so probe it with a time limit.
-  if with_timeout 10 docker info >/dev/null 2>&1; then
+  # Only a local Docker engine: a remote host or context belongs to someone else.
+  docker_host=${DOCKER_HOST:-}
+  [ -n "$docker_host" ] || docker_host=$(with_timeout 10 docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)
+  case "$docker_host" in ""|unix://*|npipe://*) docker_local=1 ;; *) docker_local=0 ;; esac
+  if [ "$docker_local" != 1 ]; then
+    record skipped "" "" "Docker points at another machine ($docker_host)"
+  elif proc_running '(^|/| )docker(-buildx)? (build|buildx|compose|builder|image|system|pull|push)( |$)'; then
+    record skipped "" "" "Docker is building or pulling right now"
+  elif with_timeout 10 docker info >/dev/null 2>&1; then
     run_cmd "docker builder prune -f (build cache)" "" docker builder prune -f
     run_cmd "docker image prune -f (dangling images only)" "" docker image prune -f
   else

@@ -34,6 +34,9 @@ with_timeout() {
   _t=$1; shift
   "$@" </dev/null & _cmd=$!
   (
+    # Setting a trap in a subshell can bring back the parent's EXIT trap
+    # (bash 5 on Linux), which would run the caller's cleanup here. Clear it.
+    trap - EXIT
     trap 'kill "$_sleep" 2>/dev/null; exit 0' TERM
     sleep "$_t" & _sleep=$!
     wait "$_sleep"

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 - 2026-12-09
+## 0.2.0 - 2026-12-08
 
 ### Added
 - `--json` on `scan.sh` and `clean.sh`: one JSON object per run (schema 1), for agents and scripts.
@@ -16,7 +16,12 @@
 ### Changed
 - The delete allow-list names exact cache folders instead of all of `~/Library/Caches` and `~/.cache`, and accepts only one level below each cache root.
 - `clean-tools.sh` is merged into `clean.sh`; shared helpers moved to `scripts/lib.sh`.
-- The Gradle build cache is skipped while any Gradle build or daemon runs.
+- The Gradle build cache is skipped while any Gradle build or daemon runs, or while a process has it open.
+- Docker is cleaned only on a local engine (never a remote `DOCKER_HOST` or context) and not while it builds or pulls.
+- Tool commands are skipped when their cache is empty.
+- `SKILL.md`: only the script deletes; the agent no longer removes uncovered caches by hand. When the user asks to free space, the agent applies after the dry run; when they only ask what uses space, it stops at the dry run.
+- The owner message says it is not a request from the user, that doing nothing is fine, and never to remove uncommitted or unmerged work.
+- Catalog: "you" is now "script", "owner", "human" or "nobody"; Gradle wrapper versions and unknown cache entries are human decisions.
 - The open-file snapshot (`lsof`) is taken only when a folder is about to be removed, which makes runs that only call tool commands much faster.
 - A failing tool command is reported as `FAILED` instead of a quiet note.
 - The cleanup lock is per user.

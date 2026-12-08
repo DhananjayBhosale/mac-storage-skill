@@ -1,12 +1,12 @@
 # Finding and informing the owners of project data
 
-Project data (checkouts, worktrees, build folders, test output, simulators and emulators made for a project) belongs to the agent session or thread that works on that project. This file explains how to find that owner and tell them what you measured. The rule is the same everywhere: **inform, never delete, never ask them to delete.** Use the message template in `SKILL.md` unchanged.
+Project data (checkouts, worktrees, build folders, test output, simulators and emulators made for a project) belongs to the agent session or thread that works on that project. This file explains how to find that owner and tell them what you measured. The rule is the same everywhere: **inform, never delete, never ask or push them to delete.** Use the message template in `SKILL.md` unchanged.
 
 ## Matching data to an owner
 
 - **Worktrees and checkouts:** a session owns the folder it works in. Agent tools usually create worktrees in their own folder (see below), so the path often names the tool and the project.
 - **Build folders and test output:** they belong to the checkout they are in.
-- **Simulators and emulators:** their names often contain the project name (for example "PDF Reader iOS" or "Shop_API36"). Search sessions for that name.
+- **Simulators and emulators:** their names often contain the project name (for example "Example App iOS" or "Example_API36"). Search sessions for that name.
 - **Several sessions on one project:** inform the one that owns the main checkout, or the most recently active one, and give the whole project's sizes. Do not message every session.
 - **No owner found:** the project goes to the human's decisions list.
 
@@ -18,6 +18,7 @@ T3 Code threads can message each other, so inform owners directly.
 - The T3 tools may be deferred. Load them first (for example with ToolSearch).
 - **Find owners:** `t3_thread_list` with `allProjects: true` (add `statuses` to see which are running), and `t3_thread_search` with the project name, worktree folder name, or simulator or emulator name. `t3_worktree_list` with a `threadId` shows that thread's checkout paths.
 - **Inform:** `t3_thread_send` with `mode: "auto"`, one message per owning thread. `auto` starts an idle thread, steers a running one, or queues. Never use `restart`.
+- Each message wakes or steers that thread and uses its account's usage, so send one message per project, never one per item. Do not message archived threads: their leftover data goes to the human's decisions list.
 - In the report, name each thread by the `link` T3 Code returns.
 - A scheduled or headless run cannot message. List the owners in the report instead.
 

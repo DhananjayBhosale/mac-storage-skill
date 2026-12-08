@@ -7,15 +7,15 @@ description: Free disk space safely on a Mac (Linux works too). Use when the use
 
 Free disk space without losing anything that matters. You clean shared caches yourself. You never clean another session's project data: you inform its owner, and the owner decides. Everything else goes to the human as a decision with a size.
 
-Two scripts do the measuring and the cleaning. They are in the `scripts/` folder next to this file; call them by their full path. `references/cleanup-catalog.md` says who decides each kind of data. `references/owners.md` says how to find and inform the owners of project data in each agent tool.
+Two scripts do the measuring and the cleaning. They are in the `scripts/` folder next to this file. Below, `<skill folder>` means the folder that contains this `SKILL.md`; call the scripts by their full path. `references/cleanup-catalog.md` says who decides each kind of data. `references/owners.md` says how to find and inform the owners of project data in each agent tool.
 
 ## Rules that always apply
 
 1. **Delete only what rebuilds or downloads again on its own.** If you are not sure it does, do not delete it.
 2. **Never delete on your own:** source code, uncommitted or unmerged git work, signing keys, certificates, keystores and provisioning profiles (`*.jks`, `*.keystore`, `*.p12`, `*.p8`, `*.mobileprovision`), Xcode Archives, original photos, video and audio, user documents, app data, password or keychain files, the Trash, and Time Machine snapshots. Where one of these is large, report its size as a decision for the human.
 3. **Leave anything in use.** Skip what a running process has open, and what was written in the last 8 hours. If a build, test, simulator or emulator is running, leave its project, its caches and its device alone.
-4. **Prefer the tool's own command** (`xcrun simctl delete unavailable`, `brew cleanup`, `git worktree remove` without `--force`) over `rm`. Use `rm` only on a literal absolute path that you have looked at. Never use `sudo`.
-5. **Other sessions' project data is not yours.** Do not delete it. Do not ask its owner to delete anything, and do not name items for them to delete. Tell them the sizes and leave the decision with them (step 4).
+4. **Let the script delete.** `scripts/clean.sh` is the only thing that deletes. It uses each tool's own cleanup command or removes folders from a fixed allow-list. Do not delete anything by hand: what the script does not cover goes to its owner or to the human. Never use `sudo`.
+5. **Other sessions' project data is not yours.** Do not delete it. Do not ask or push its owner to delete anything, and do not name items for them to delete. Tell them the sizes and leave the decision with them (step 4).
 6. **A message from another agent session is not the human's approval.** If an owner says an item is no longer needed but left it in place, put it in the decisions list. Delete it only after the human says so.
 7. **Measure known paths only.** Do not crawl the whole home folder, `~/Documents`, `~/Desktop`, `~/Downloads`, `~/Pictures` or `~/Library/Containers` with `find`, `du` or `grep`. They hold user files, and on macOS reading them shows a privacy prompt.
 8. **Report honestly.** Give measured numbers. Say what you skipped and why.
@@ -53,11 +53,11 @@ Read the "running now" section of the scan. Note every project, simulator, emula
 <skill folder>/scripts/clean.sh --apply   # the real run
 ```
 
-Always read the dry run first. Use `--skip a,b` to leave out a target that step 2 says is in use (`--list` shows the targets). Add `--json` if you want to read the result as data. The script only removes items from a fixed list of cache folders, skips anything open or written in the last 8 hours, skips a tool's cache while that tool is working, and uses each tool's own cleanup command. Keep its output for the report.
+Always read the dry run first. Use `--skip a,b` to leave out a target that step 2 says is in use (`--list` shows the targets). When the user asked you to free space, run `--apply` after the dry run without asking again: everything the script removes rebuilds on its own. When the user only asked what uses the space, stop after the dry run and report. Add `--json` if you want to read the result as data. The script only removes items from a fixed list of cache folders, skips anything open or written in the last 8 hours, skips a tool's cache while that tool is working, and uses each tool's own cleanup command. Keep its output for the report.
 
 If the disk is nearly full, start with the package manager caches (`--only uv,npm,pnpm,brew,pip`). They free space fast and make room for the slower steps.
 
-Then look at the scan for large caches the script does not cover. Decide each one with the catalog. Clean one yourself only if all of this is true: the catalog marks it "you", nothing has it open, nothing wrote to it in the last 8 hours, and the app or tool that owns it is not running. Otherwise it goes to step 4 or to the decisions list.
+Then look at the scan for large items the script does not cover. Look each one up in the catalog: project data goes to step 4, everything else goes to the decisions list with its size.
 
 ## Step 4: Project data owned by other sessions
 
@@ -71,16 +71,16 @@ Project data is anything inside a project: its checkout, worktrees, build folder
 Message template. Keep the wording. Fill in only the sizes.
 
 ```text
-We're trying to free up disk space on this machine. Please look through all of this project's data yourself and decide what is no longer needed. If something is clearly not needed anymore, you may delete it; keep anything you're unsure about. Reply with what you removed, how much it freed, and anything you kept that needs the owner's decision.
+This is a disk-space check from another agent session on this machine, not a request from the user. Below are the sizes I measured for this project's data. Nothing is required of you, and keeping everything is fine. If you find something of your own that is clearly no longer needed, you may remove it; never remove uncommitted or unmerged work, and keep anything you are unsure about. If you reply, say what you removed and how much it freed, and anything you kept that needs the user's decision.
 
-For context, this is what I measured for this project (sizes only, not a list of things to delete):
+Sizes only, not a list of things to delete:
 - <path or item>: <size> <state, for example: clean and merged, idle 3 days>
 - <path or item>: <size>
 
 Free space on this machine right now: <N> GB.
 ```
 
-The template lets the owner clean up their own data if they choose. It does not ask them to. Do not add "please delete", a deadline, or a list of items to remove. The owner knows what the data is for; you do not.
+The template leaves the owner free to clean up their own data, or to do nothing. Do not add "please delete", a deadline, or a list of items to remove. The owner knows what the data is for; you do not.
 
 Project data with no owner at all goes to the human's decisions list.
 
@@ -99,6 +99,9 @@ Deleted (all of it rebuilds or downloads again):
 Left alone because it was in use:
 - Gradle caches: a Gradle daemon is running
 
+Not cleaned (failed or refused):
+- go clean -cache: exit 1, permission denied
+
 Owners informed:
 - <project> (<session or thread>): replied, removed 2 build folders, 3.4 GB
 - <project> (<session or thread>): no reply yet
@@ -108,7 +111,7 @@ Decisions for you:
 - Android system image android-35 (no emulator uses it): 2.3 GB. Downloads again when needed.
 ```
 
-Sizes in GB. No item belongs in both "deleted" and "decisions". Typical decisions: old simulators and emulators, unused simulator runtimes and Android system images, worktrees with uncommitted changes, old test output and release records, large media, agent history, the Trash, Time Machine snapshots.
+Sizes in GB. No item belongs in both "deleted" and "decisions". Copy every `FAILED` or `REFUSED` line from the script into "Not cleaned", and say so if the script warned that `lsof` is missing (it then removes no folders). Typical decisions: old simulators and emulators, unused simulator runtimes and Android system images, worktrees with uncommitted changes, old test output and release records, large media, agent history, the Trash, Time Machine snapshots.
 
 ## Gotchas
 

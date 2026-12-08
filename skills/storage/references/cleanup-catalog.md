@@ -2,32 +2,33 @@
 
 Who decides each kind of data, and how to clean it when cleaning is allowed.
 
-- **you**: a shared cache that rebuilds on its own. Clean it when nothing has it open and nothing wrote to it in the last 8 hours. `scripts/clean.sh` already covers the rows marked "script".
+- **script**: a shared cache that rebuilds on its own. `scripts/clean.sh` cleans it, with its guards. Nobody deletes it by hand.
 - **owner**: project data. Inform the agent session or thread that owns it. Do not delete it. Do not tell them to delete it.
 - **human**: put it in the decisions list with its size.
+- **nobody**: leave it alone and do not report it as reclaimable.
 
 ## Apple development
 
 | Location | What it is | Who decides | How |
 |---|---|---|---|
-| `~/Library/Developer/Xcode/DerivedData/*` | Build output and indexes. Xcode rebuilds them. | you (script) | Folders idle for 8+ hours. Leave any project that is building or testing. |
-| `~/Library/Developer/Xcode/* DeviceSupport/*` | Debug symbols copied from a connected device. Xcode copies them again in a few minutes. | you (script) | The script keeps the newest copy per device model and removes older copies that are also more than 30 days old. |
-| `~/Library/Developer/CoreSimulator/Caches` | Simulator dyld caches. They rebuild at the next boot. | you (script) | Only when no simulator is booted. |
-| Unavailable simulators | Devices whose runtime was removed. They cannot boot. | you (script) | `xcrun simctl delete unavailable` |
-| Symbol cache inside a shut-down simulator | `data/Library/Caches/com.apple.coresymbolicationd`. Rebuilds at the next boot. | you (script) | Shut-down and idle simulators only. |
+| `~/Library/Developer/Xcode/DerivedData/*` | Build output and indexes. Xcode rebuilds them. | script | Folders idle for 8+ hours. Leave any project that is building or testing. |
+| `~/Library/Developer/Xcode/* DeviceSupport/*` | Debug symbols copied from a connected device. Xcode copies them again in a few minutes. | script | The script keeps the newest copy per device model and removes older copies that are also more than 30 days old. |
+| `~/Library/Developer/CoreSimulator/Caches` | Simulator dyld caches. They rebuild at the next boot. | script | Only when no simulator is booted. |
+| Unavailable simulators | Devices whose runtime was removed. They cannot boot. | script | `xcrun simctl delete unavailable` |
+| Symbol cache inside a shut-down simulator | `data/Library/Caches/com.apple.coresymbolicationd`. Rebuilds at the next boot. | script | Shut-down and idle simulators only. |
 | `~/Library/Developer/CoreSimulator/Devices/<UDID>` | A simulator with its apps and data. | owner, or human if it has no owner | The owner may `xcrun simctl erase` or `delete` it. |
 | Simulator runtimes | Several GB each. A new download is needed after removal. | human | `xcrun simctl runtime list`, then `xcrun simctl runtime delete <id>`. Never remove one that an existing simulator uses. |
 | `~/Library/Developer/Xcode/Archives` | Release builds and their debug symbols. They do not rebuild. | human | Never clean on your own. |
 | `~/Library/Developer/CoreDevice` | Often a virtual view of a device. Not real disk use. | nobody | Leave it. |
-| `~/Library/Caches/com.apple.dt.Xcode`, `org.swift.swiftpm` | Xcode and SwiftPM caches. | you (script) | Only when Xcode and Swift builds are not running. |
+| `~/Library/Caches/com.apple.dt.Xcode`, `org.swift.swiftpm` | Xcode and SwiftPM caches. | script | Only when Xcode and Swift builds are not running. |
 
 ## Android and Gradle
 
 | Location | What it is | Who decides | How |
 |---|---|---|---|
-| `~/.gradle/caches/build-cache-*` | Gradle build cache. | you (script) | Entries older than 2 days, and only while no Gradle build or daemon runs. |
+| `~/.gradle/caches/build-cache-*` | Gradle build cache. | script | Entries older than 2 days, and only while no Gradle build or daemon runs. |
 | `~/.gradle/caches` (the rest) | Downloaded dependencies and transforms. Gradle removes unused entries itself after about 30 days. | human, when it is very large | A full delete forces every project to download again. Only suggest it when no Gradle daemon is running. |
-| `~/.gradle/wrapper/dists/*` | One Gradle install per version. | you, with care | Remove a version only if no project's `gradle/wrapper/gradle-wrapper.properties` names it and no running Gradle daemon uses it. When unsure, list it for the human. |
+| `~/.gradle/wrapper/dists/*` | One Gradle install per version. | human | Downloads again when a project needs that version. List sizes, and say which versions no project's `gradle-wrapper.properties` names, if you checked. |
 | `~/.android/avd/*.avd` | An emulator with its data. | owner, or human if it has no owner | The owner may run `avdmanager delete avd -n <name>`. Never delete a running one. |
 | AVD registration without a folder | A dead entry. No space. | report only | Mention it. |
 | `<sdk>/system-images/*` | Emulator system images. Shared between emulators. | human | Only images that no emulator's `config.ini` points at: `sdkmanager --uninstall "system-images;..."`. |
@@ -37,15 +38,15 @@ Who decides each kind of data, and how to clean it when cleaning is allowed.
 
 | Location | Who decides | How |
 |---|---|---|
-| Homebrew cache and old versions | you (script) | `brew cleanup -s` |
-| npm cache `~/.npm/_cacache` | you (script) | `npm cache clean --force` |
-| `~/.npm/_npx/*` (one-off run cache) | you (script) | Only folders that no running process names. |
-| pnpm store | you (script) | `pnpm store prune` removes only packages no project links to. |
-| Yarn, Bun, pip, CocoaPods, Go build cache | you (script) | `yarn cache clean`, `bun pm cache rm`, `pip cache purge`, `pod cache clean --all`, `go clean -cache` |
-| uv cache | you (script) | `uv cache clean`, or `uv cache prune` while uv tools are running. Never `--force`. |
+| Homebrew cache and old versions | script | `brew cleanup -s`. It also removes old versions of installed formulae (pinned ones are kept); reinstalling an old version needs a download. |
+| npm cache `~/.npm/_cacache` | script | `npm cache clean --force` |
+| `~/.npm/_npx/*` (one-off run cache) | script | Only folders that no running process names. |
+| pnpm store | script | `pnpm store prune` removes only packages no project links to. |
+| Yarn, Bun, pip, CocoaPods, Go build cache | script | `yarn cache clean`, `bun pm cache rm`, `pip cache purge`, `pod cache clean --all`, `go clean -cache` |
+| uv cache | script | `uv cache clean`, or `uv cache prune` while uv tools are running. Never `--force`. |
 | Cargo registry, Go module cache, Maven repository, Dart pub cache | human, when large | They download again, but every project pays for it. List sizes. |
 | Rust toolchains, Node versions, Python versions, Ruby versions | human | List sizes. |
-| Docker build cache and dangling images | you (script) | `docker builder prune -f`, `docker image prune -f` |
+| Docker build cache and dangling images | script | `docker builder prune -f`, `docker image prune -f` |
 | Docker images in use, stopped containers, volumes | human | Volumes hold data. Never prune them on your own. |
 | Model and dataset caches (`~/.cache/huggingface`, `~/.ollama/models`) | human | Large downloads. List sizes. |
 | Conda packages `~/.conda/pkgs` | human | `conda clean --all` removes unused packages. List sizes. |
@@ -56,14 +57,14 @@ Who decides each kind of data, and how to clean it when cleaning is allowed.
 `~/Library/Caches/*` and `~/.cache/*` are not all safe. Some apps keep work in progress there.
 
 - The script clears a short list of known tool caches (`electron`, `electron-builder`, `node-gyp`, `pnpm`, `typescript`; on macOS also `org.swift.swiftpm` and `com.apple.dt.Xcode`), plus leftover app-update downloads on macOS (`*-updater`, `*.ShipIt`, `org.sparkle-project.Sparkle`).
-- For any other large entry: find which app owns it. If that app is a developer tool, is not running, and the entry is clearly a download or build cache, you may remove it when it is idle. If the app is a media, editing or creative tool, or you cannot tell what the data is, list it for the human.
+- Every other large entry goes to the human with its size and, if you can tell, the app that owns it and whether it looks like a download cache or work in progress. Media, editing and creative apps often keep unsaved work in their cache folder.
 - Never remove a browser profile, a mail store, or anything under `~/Library/Application Support`, `~/Library/Containers` or `~/Library/Group Containers`.
 
 ## Projects, worktrees and agent data
 
 | Item | Who decides | Notes |
 |---|---|---|
-| Build folders inside a project or worktree (`build`, `.build`, `.gradle`, `node_modules`, `target`, `DerivedData`, `Pods`) | owner | They rebuild, but a session may be mid-task. Give the owner the sizes. |
+| Build folders inside a project or worktree (`build`, `.build`, `.gradle`, `node_modules`, `target`, `Pods`, or a `DerivedData` folder inside the project; Xcode's shared `~/Library/Developer/Xcode/DerivedData` is a script row) | owner | They rebuild, but a session may be mid-task. Give the owner the sizes. |
 | A worktree that is clean, merged and idle | owner | The owner, or the tool that created it, removes it with `git worktree remove` (no `--force`). |
 | A worktree with uncommitted or unmerged work, or a locked one | owner, then human | Never removed without the human. A safe offer to the human: save the changes as a patch file, check that the patch applies back, then remove. |
 | Test output, screenshots, recordings, reports | owner | Reports and release records are usually kept. Raw screenshots of a finished run are usually not. The owner knows. |

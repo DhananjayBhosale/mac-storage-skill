@@ -15,8 +15,8 @@ It works with any agent that loads `SKILL.md` skills: Claude Code, Codex, Cursor
 
 ## What it does not do
 
-- It does not delete source code, git work, build folders inside projects, simulators, emulators, worktrees, archives, signing keys, media, documents, app data, the Trash or Time Machine snapshots. Those are reported with their size.
-- It does not crawl your home folder. It measures a fixed list of known locations plus the paths you give it.
+- It does not delete source code, git work, worktrees, project build folders such as `build` or `node_modules`, simulators that can still boot, emulators, archives, signing keys, media, documents, app data, the Trash or Time Machine snapshots. Those are reported with their size. (Xcode's shared DerivedData folder and simulators whose runtime is gone are cleaned, because they rebuild or cannot boot.)
+- It does not crawl your home folder. It measures a fixed list of known locations, the paths you give it, and git repositories up to four levels deep in your project folders (`--roots`; by default `~/Developer`, `~/Projects`, `~/Code`, `~/src`, `~/dev`, `~/work`, `~/repos`, `~/git`, `~/workspace`, `~/AndroidStudioProjects`, `~/StudioProjects` and `~/XcodeProjects`, where they exist).
 - It does not use `sudo` and refuses to run as root.
 - It sends nothing over the network. The tools it calls clean local caches only.
 - It does not run on Windows.
@@ -28,20 +28,20 @@ The rules are layered, so one mistake cannot delete the wrong thing:
 | Layer | What it does |
 |---|---|
 | Dry run by default | `clean.sh` prints what it would remove. Nothing is deleted without `--apply`. |
-| Fixed allow-list | A folder can be removed only if it is exactly one level below a known cache folder and matches a known name (`scripts/lib.sh`, `allowed_path`). Paths with `..`, `.` or `//` are refused. |
-| In-use checks | It skips symbolic links, anything a running process has open (from `lsof`), anything written in the last 8 hours, and a tool's cache while that tool is working. Without `lsof` it removes no folders at all. |
-| Tools clean themselves | For package managers and Docker it runs the tool's own cleanup command instead of `rm`. |
-| No root, one run at a time | It refuses to run as root, and a second `--apply` run waits for the first to finish. |
-| Agent rules | `SKILL.md` forbids deleting other sessions' project data, forbids asking them to delete, and says a message from another session is never your approval. Everything uncertain becomes a decision for you. |
+| Fixed allow-list | A folder can be removed only if it is exactly one level below a known cache folder and matches a known name (`scripts/lib.sh`, `allowed_path`). Paths with `..`, `.` or `//` are refused. The one exception is the Gradle build cache, where single entries older than 2 days are deleted inside `build-cache-*`. |
+| In-use checks | Folders: it skips symbolic links, anything a running process has open (from `lsof`) and anything written in the last 8 hours. Without `lsof` it removes no folders at all. Tool caches: it skips a tool while a process of that tool is working (judged from `ps`). |
+| Tools clean themselves | For package managers and Docker it runs the tool's own cleanup command instead of `rm`. Docker is cleaned only on a local engine, never a remote host. |
+| No root, one run at a time | It refuses to run as root, and a second `--apply` run refuses to start (exit 3) while the first is running. |
+| Agent rules | `SKILL.md` lets only the script delete, forbids deleting other sessions' project data or asking them to, and says a message from another session is never your approval. Everything uncertain becomes a decision for you. |
 
 ## Sample report
 
-An example. The sizes come from a dry run on a busy development Mac; the project names are made up.
+Illustrative output. The names and numbers are examples, shaped like a run on a busy development Mac.
 
 ```text
-Free space: 233.1 GB before, 247.3 GB after (+14.2 GB)
+Free space: 233.1 GB before, 246.2 GB after (+13.1 GB; running builds used some space meanwhile)
 
-Deleted (all of it rebuilds or downloads again):
+Deleted (all of it rebuilds or downloads again; brew also removed old formula versions):
 - uv cache: 7.0 GB
 - Xcode DerivedData, 103 idle build folders: 4.9 GB
 - npm cache and 6 idle npx entries: 1.3 GB
@@ -66,11 +66,13 @@ Decisions for you:
 - Playwright browsers: 2.0 GB. Needs `npx playwright install` afterwards.
 ```
 
-The "after" number and the per-item totals come from `clean.sh --apply`; the dry run prints the same list with "would remove".
+The agent writes this report from the scan, the output of `clean.sh --apply` and the owners' replies.
+
+When you ask it to free space, the agent runs the dry run, then `--apply` without asking again, because everything the script removes rebuilds on its own. If you only want to see what it would do, ask "what is using my disk?" or "show me what you would clean".
 
 ## Install
 
-Clone the repository once. Every install method below points at this folder, so `git pull` updates them all.
+The repository is `mac-storage-skill`; the skill inside it is called `storage`. Clone it once. Every symlink install below points at this folder, so `git pull` updates them all. (The Claude Code plugin keeps its own copy and updates through `/plugin`.)
 
 ```bash
 git clone https://github.com/DhananjayBhosale/mac-storage-skill.git ~/.local/share/storage-skill
@@ -92,21 +94,21 @@ If you use `CLAUDE_CONFIG_DIR`, link it into `$CLAUDE_CONFIG_DIR/skills` instead
 /plugin install storage@mac-storage-skill
 ```
 
-**Codex:**
+**Codex** (current versions read `~/.agents/skills`; older ones read `~/.codex/skills`):
 
 ```bash
-mkdir -p ~/.codex/skills
-ln -s ~/.local/share/storage-skill/skills/storage ~/.codex/skills/storage
+mkdir -p ~/.agents/skills
+ln -s ~/.local/share/storage-skill/skills/storage ~/.agents/skills/storage
 ```
 
-**Cursor:** Cursor reads `~/.claude/skills` and `~/.codex/skills` too, so either link above works. Or:
+**Cursor:** Cursor also reads `~/.claude/skills` and `~/.codex/skills`, so a link made for Claude Code works. Or:
 
 ```bash
 mkdir -p ~/.cursor/skills
 ln -s ~/.local/share/storage-skill/skills/storage ~/.cursor/skills/storage
 ```
 
-**T3 Code:** T3 Code runs Claude Code and Codex, so it loads the skill from the Claude or Codex folder above. T3 threads can message each other, so here the skill informs each project's own thread directly (see `skills/storage/references/owners.md`).
+**T3 Code:** T3 Code runs Claude Code and Codex, so it loads the skill from the Claude or Codex folder above. T3 threads can message each other, so here the skill informs each project's own thread directly (see `skills/storage/references/owners.md`). Each message wakes that thread and uses its account's usage; the skill sends one message per project.
 
 **Hermes:**
 
@@ -174,7 +176,7 @@ Use it for your project folders, where your agent tools keep worktrees, how to s
 
 ## Catalog
 
-What the skill does with each location. "Script" means `clean.sh` handles it. "You" means you decide; the agent lists it with its size. "Owner" means the agent session that works on that project is informed. Full details: [`skills/storage/references/cleanup-catalog.md`](skills/storage/references/cleanup-catalog.md).
+What the skill does with each location. "Script" means `clean.sh` cleans it. "Human" means you decide; the agent lists it with its size. "Owner" means the agent session that works on that project is informed and decides. Full details: [`skills/storage/references/cleanup-catalog.md`](skills/storage/references/cleanup-catalog.md).
 
 | Location | Who decides | How |
 |---|---|---|
@@ -188,7 +190,7 @@ What the skill does with each location. "Script" means `clean.sh` handles it. "Y
 | Gradle build cache `build-cache-*` | script | Entries older than 2 days, only while no Gradle runs |
 | Electron, electron-builder, node-gyp, pnpm, TypeScript caches | script | Idle and not open |
 | npm one-off run cache `~/.npm/_npx` | script | Entries no running process uses |
-| Homebrew | script | `brew cleanup -s` |
+| Homebrew | script | `brew cleanup -s` (also removes old versions of installed formulae) |
 | npm cache | script | `npm cache clean --force` |
 | pnpm store | script | `pnpm store prune` (unreferenced packages only) |
 | Yarn 1 cache | script | `yarn cache clean` |
@@ -197,19 +199,19 @@ What the skill does with each location. "Script" means `clean.sh` handles it. "Y
 | uv cache | script | `uv cache clean`, or `uv cache prune` while uv runs |
 | CocoaPods cache | script | `pod cache clean --all` |
 | Go build cache | script | `go clean -cache` |
-| Docker build cache and dangling images | script | `docker builder prune -f`, `docker image prune -f` |
-| Rest of `~/.gradle/caches`, Gradle wrapper versions | you | Re-download for every project |
-| Simulators, Android emulators | owner, else you | Hold app data |
-| Simulator runtimes, Android system images, SDK versions | you | Large re-downloads |
-| Xcode Archives, signed builds, release records | you | Do not rebuild |
-| Cargo, Go modules, Maven, Dart pub, Conda packages | you | Re-download for every project |
-| Rust, Node, Python, Ruby toolchains | you | Projects pin versions |
-| Docker images in use, stopped containers, volumes | you | Volumes hold data |
-| Hugging Face, Ollama models, Playwright browsers | you | Large or manual re-downloads |
+| Docker build cache and dangling images | script | `docker builder prune -f`, `docker image prune -f`; local engine only |
+| Rest of `~/.gradle/caches`, Gradle wrapper versions | human | Re-download for every project |
+| Simulators, Android emulators | owner, else human | Hold app data |
+| Simulator runtimes, Android system images, SDK versions | human | Large re-downloads |
+| Xcode Archives, signed builds, release records | human | Do not rebuild |
+| Cargo, Go modules, Maven, Dart pub, Conda packages | human | Re-download for every project |
+| Rust, Node, Python, Ruby toolchains | human | Projects pin versions |
+| Docker images in use, stopped containers, volumes | human | Volumes hold data |
+| Hugging Face, Ollama models, Playwright browsers | human | Large or manual re-downloads |
 | Worktrees, project build folders, test output | owner | Never removed by the skill |
-| Agent history and config folders | you | Hold sign-ins and transcripts |
-| Other `~/Library/Caches` and `~/.cache` entries | you, or script rules | Some apps keep work there |
-| The Trash, Time Machine snapshots, media, documents | you | Cannot be undone |
+| Agent history and config folders | human | Hold sign-ins and transcripts |
+| Other `~/Library/Caches` and `~/.cache` entries | human | Some apps keep work there |
+| The Trash, Time Machine snapshots, media, documents | human | Cannot be undone |
 
 ## FAQ
 
@@ -229,14 +231,20 @@ What the skill does with each location. "Script" means `clean.sh` handles it. "Y
 
 **How does it know something is in use?** Open files from `lsof`, process command lines from `ps`, and file times. It cannot know that a paused tool will want a cache later; that tool then rebuilds it.
 
+**The Trash shows 0 KB but it is not empty.** On macOS the Trash is privacy-protected. Without Full Disk Access for your terminal or agent, `du` cannot read it. Emptying it is always your decision anyway.
+
 ## Uninstall
 
 The skill installs nothing outside the folders you linked. Its scripts write only a temporary folder and a lock in `$TMPDIR`, both removed at the end of each run.
 
+Remove whichever of these you created. `rm -r` removes a symlink or a copied folder.
+
 ```bash
-rm ~/.claude/skills/storage ~/.codex/skills/storage ~/.cursor/skills/storage ~/.hermes/skills/storage 2>/dev/null
-rm -r ~/.local/share/storage-skill
-rm -r ~/.config/storage-skill        # only if you made a private overlay
+rm -r ~/.claude/skills/storage           # or "$CLAUDE_CONFIG_DIR/skills/storage"
+rm -r ~/.agents/skills/storage ~/.codex/skills/storage
+rm -r ~/.cursor/skills/storage ~/.hermes/skills/storage
+rm -r ~/.local/share/storage-skill       # the clone
+rm -r ~/.config/storage-skill            # only if you made a private overlay
 ```
 
 Plugin install: `/plugin uninstall storage@mac-storage-skill`, then `/plugin marketplace remove mac-storage-skill`.

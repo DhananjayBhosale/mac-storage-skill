@@ -91,6 +91,8 @@ with_timeout 5 true; rc=$?
 check "with_timeout passes a fast command's status" [ "$rc" = 0 ]
 with_timeout 5 sh -c 'exit 7'; rc=$?
 check "with_timeout passes a failing status" [ "$rc" = 7 ]
+( trap 'touch "$OUT/exit-trap-ran"' EXIT; with_timeout 5 true; with_timeout 1 sleep 5; trap - EXIT )
+check "with_timeout never runs the caller's EXIT trap" [ ! -e "$OUT/exit-trap-ran" ]
 
 if [ "$HAVE_JQ" = 1 ]; then
   echo "-- JSON"

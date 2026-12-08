@@ -4,6 +4,8 @@
 # shellcheck source=helpers.sh
 . "$(dirname "$0")/helpers.sh"
 
+# The main cases use the macOS rules on every machine; the Linux section switches.
+export STORAGE_SKILL_OS=Darwin
 DD="Library/Developer/Xcode/DerivedData"
 DS="Library/Developer/Xcode/iOS DeviceSupport"
 
@@ -92,6 +94,9 @@ run_clean --apply --only gradle-build-cache
 exists ".gradle/caches/build-cache-1/old-entry-2"
 check "says Gradle is running" grep -q "Gradle build or daemon is running" "$OUT/last"
 : > "$FAKE/procs"
+hold "$H/.gradle/caches/build-cache-1/old-entry-2"; sleep 1
+run_clean --apply --only gradle-build-cache
+exists ".gradle/caches/build-cache-1/old-entry-2"
 
 echo "-- Linux rules"
 mk "$DD/LinuxIgnores-eee"
@@ -134,6 +139,25 @@ run_clean --apply --only npm,go-build
 check "apply runs npm cache clean --force" grep -q "npm cache clean --force" "$FAKE/npm.log"
 check "apply reports what npm freed" grep -q "ran: npm cache clean --force, freed about" "$OUT/last"
 check "a failing tool is reported, not hidden" grep -q "FAILED: go clean -cache did not finish cleanly (exit 3)" "$OUT/last"
+
+echo "-- Docker: local engine only, and only while idle"
+cat > "$SHIMS/docker" <<'EOF2'
+#!/bin/sh
+echo "docker $*" >> "$HOME/../docker.log"
+case "$1 $2" in "context inspect") echo "tcp://10.0.0.5:2376" ;; esac
+exit 0
+EOF2
+chmod +x "$SHIMS/docker"
+run_clean --apply --only docker
+check "a remote Docker context is left alone" grep -q "Docker points at another machine" "$OUT/last"
+check "nothing is pruned on a remote engine" not grep -q "prune" "$FAKE/docker.log"
+echo "docker buildx build -t app ." > "$FAKE/procs"
+DOCKER_HOST=unix:///var/run/docker.sock run_clean --apply --only docker
+check "a busy Docker is left alone" grep -q "Docker is building or pulling right now" "$OUT/last"
+: > "$FAKE/procs"
+DOCKER_HOST=unix:///var/run/docker.sock run_clean --apply --only docker
+check "a local idle Docker is pruned" grep -q "docker builder prune -f" "$FAKE/docker.log"
+check "only dangling images are pruned" grep -q "docker image prune -f$" "$FAKE/docker.log"
 
 echo "-- bad input is rejected"
 run_clean --only nope; check "unknown target" [ $? = 2 ]

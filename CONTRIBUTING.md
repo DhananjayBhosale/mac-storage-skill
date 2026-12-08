@@ -18,7 +18,7 @@ A target belongs in `clean.sh` only if all of this is true:
 
 1. What it removes rebuilds or downloads again **on its own**, without the user doing anything.
 2. It lives in a known, fixed location, or the tool reports its location (`npm config get cache`, `go env GOCACHE`).
-3. Either the tool has its own cleanup command, or every removed path passes `allowed_path` in `scripts/lib.sh`.
+3. Either the tool has its own cleanup command, or every removed path passes `allowed_path` in `scripts/lib.sh`. (The Gradle build cache is the one exception: it deletes old entries file by file inside `build-cache-*`.)
 4. It is skipped while its tool is working.
 
 Then:
