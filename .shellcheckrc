@@ -1,0 +1,5 @@
+# ShellCheck settings for this repository.
+# Scripts list processes with ps, because pgrep cannot print full command lines the same way on macOS and Linux.
+disable=SC2009
+source-path=SCRIPTDIR
+external-sources=true

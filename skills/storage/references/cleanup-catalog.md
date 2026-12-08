@@ -11,7 +11,7 @@ Who decides each kind of data, and how to clean it when cleaning is allowed.
 | Location | What it is | Who decides | How |
 |---|---|---|---|
 | `~/Library/Developer/Xcode/DerivedData/*` | Build output and indexes. Xcode rebuilds them. | you (script) | Folders idle for 8+ hours. Leave any project that is building or testing. |
-| `~/Library/Developer/Xcode/* DeviceSupport/*` | Debug symbols copied from a connected device. Xcode copies them again in a few minutes. | you (script) | The script keeps the newest copy per device model and removes others older than 30 days. Leave them all if that device is connected now. |
+| `~/Library/Developer/Xcode/* DeviceSupport/*` | Debug symbols copied from a connected device. Xcode copies them again in a few minutes. | you (script) | The script keeps the newest copy per device model and removes older copies that are also more than 30 days old. |
 | `~/Library/Developer/CoreSimulator/Caches` | Simulator dyld caches. They rebuild at the next boot. | you (script) | Only when no simulator is booted. |
 | Unavailable simulators | Devices whose runtime was removed. They cannot boot. | you (script) | `xcrun simctl delete unavailable` |
 | Symbol cache inside a shut-down simulator | `data/Library/Caches/com.apple.coresymbolicationd`. Rebuilds at the next boot. | you (script) | Shut-down and idle simulators only. |
@@ -25,7 +25,7 @@ Who decides each kind of data, and how to clean it when cleaning is allowed.
 
 | Location | What it is | Who decides | How |
 |---|---|---|---|
-| `~/.gradle/caches/build-cache-*` | Gradle build cache. | you (script) | Entries older than 2 days. |
+| `~/.gradle/caches/build-cache-*` | Gradle build cache. | you (script) | Entries older than 2 days, and only while no Gradle build or daemon runs. |
 | `~/.gradle/caches` (the rest) | Downloaded dependencies and transforms. Gradle removes unused entries itself after about 30 days. | human, when it is very large | A full delete forces every project to download again. Only suggest it when no Gradle daemon is running. |
 | `~/.gradle/wrapper/dists/*` | One Gradle install per version. | you, with care | Remove a version only if no project's `gradle/wrapper/gradle-wrapper.properties` names it and no running Gradle daemon uses it. When unsure, list it for the human. |
 | `~/.android/avd/*.avd` | An emulator with its data. | owner, or human if it has no owner | The owner may run `avdmanager delete avd -n <name>`. Never delete a running one. |
@@ -47,14 +47,15 @@ Who decides each kind of data, and how to clean it when cleaning is allowed.
 | Rust toolchains, Node versions, Python versions, Ruby versions | human | List sizes. |
 | Docker build cache and dangling images | you (script) | `docker builder prune -f`, `docker image prune -f` |
 | Docker images in use, stopped containers, volumes | human | Volumes hold data. Never prune them on your own. |
-| Model and dataset caches (for example `~/.cache/huggingface`) | human | Large downloads. List sizes. |
+| Model and dataset caches (`~/.cache/huggingface`, `~/.ollama/models`) | human | Large downloads. List sizes. |
+| Conda packages `~/.conda/pkgs` | human | `conda clean --all` removes unused packages. List sizes. |
 | Browser test binaries (for example Playwright) | human | They need a manual reinstall. |
 
 ## User cache folders
 
 `~/Library/Caches/*` and `~/.cache/*` are not all safe. Some apps keep work in progress there.
 
-- The script clears a short list of known tool caches, plus leftover update downloads (`*-updater`, `*.ShipIt`, `org.sparkle-project.Sparkle`).
+- The script clears a short list of known tool caches (`electron`, `electron-builder`, `node-gyp`, `pnpm`, `typescript`; on macOS also `org.swift.swiftpm` and `com.apple.dt.Xcode`), plus leftover app-update downloads on macOS (`*-updater`, `*.ShipIt`, `org.sparkle-project.Sparkle`).
 - For any other large entry: find which app owns it. If that app is a developer tool, is not running, and the entry is clearly a download or build cache, you may remove it when it is idle. If the app is a media, editing or creative tool, or you cannot tell what the data is, list it for the human.
 - Never remove a browser profile, a mail store, or anything under `~/Library/Application Support`, `~/Library/Containers` or `~/Library/Group Containers`.
 
@@ -83,4 +84,13 @@ Check these before deleting more:
 
 ## Linux
 
-The scripts also run on Linux. The Apple rows do not apply, and caches live under `~/.cache`. The package manager and Docker rows work the same way.
+The scripts run on Linux too. The Apple rows do not apply. The rest maps like this:
+
+| macOS | Linux |
+|---|---|
+| `~/Library/Caches` | `$XDG_CACHE_HOME`, usually `~/.cache` (only used when it is inside the home folder) |
+| `~/Library/Android/sdk` | `~/Android/Sdk`, or `$ANDROID_HOME` |
+| `~/.Trash` | `~/.local/share/Trash` |
+| Yarn, pip, Go build caches in `~/Library/Caches` | `~/.cache/yarn`, `~/.cache/pip`, `~/.cache/go-build` |
+
+`$GRADLE_USER_HOME`, `$ANDROID_HOME`, `$ANDROID_SDK_ROOT`, `$ANDROID_AVD_HOME` and `$ANDROID_USER_HOME` are honoured on both systems when they hold absolute paths. `~/.cache/JetBrains` (IDE indexes) is a human decision: the IDE rebuilds it, but slowly.

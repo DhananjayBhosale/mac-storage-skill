@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.2.0 - 2026-12-09
+
+### Added
+- `--json` on `scan.sh` and `clean.sh`: one JSON object per run (schema 1), for agents and scripts.
+- Linux support: XDG cache folder, `~/Android/Sdk`, `~/.local/share/Trash`, `/proc/swaps`. Apple targets are skipped on Linux.
+- `$GRADLE_USER_HOME`, `$ANDROID_HOME`, `$ANDROID_SDK_ROOT`, `$ANDROID_AVD_HOME` and `$ANDROID_USER_HOME` are honoured when they hold absolute paths.
+- `references/owners.md`: how to find and inform the owners of project data in T3 Code, Claude Code, Codex, Cursor, or with no agent tool.
+- The private overlay can live in `~/.config/storage-skill/local.md`, so it survives plugin updates.
+- Scan entries for Ollama models, Conda packages and JetBrains caches (reported only, never cleaned).
+- `--version` on both scripts.
+- Test suite (`tests/run.sh`): allow-list unit tests, cleaner and scanner tests against a throwaway home folder, read-only proof for the scan, bash 3.2 compatibility. GitHub Actions runs ShellCheck and the tests on macOS and Ubuntu.
+- README sections: safety model, sample report, full catalog, FAQ, uninstall. CONTRIBUTING.
+
+### Changed
+- The delete allow-list names exact cache folders instead of all of `~/Library/Caches` and `~/.cache`, and accepts only one level below each cache root.
+- `clean-tools.sh` is merged into `clean.sh`; shared helpers moved to `scripts/lib.sh`.
+- The Gradle build cache is skipped while any Gradle build or daemon runs.
+- The open-file snapshot (`lsof`) is taken only when a folder is about to be removed, which makes runs that only call tool commands much faster.
+- A failing tool command is reported as `FAILED` instead of a quiet note.
+- The cleanup lock is per user.
+- `scan.sh` runs git with `GIT_OPTIONAL_LOCKS=0`, so `git status` cannot rewrite an index during the scan.
+- Yarn is cleaned only when Yarn 1's global cache exists; Yarn 2+ caches belong to their projects.
+
+### Fixed
+- An option without its value (`--only`, `--skip`, `--roots`, ...) looped forever. It now exits with status 2.
+- On Linux, the Gradle size estimate measured the current folder when no entry was old enough (`xargs` ran `du` with no arguments).
+- Timeout helpers left a `sleep` process running for up to 10 minutes after each tool command.
+- A running emulator was detected by substring, so `Pixel_7` also matched `Pixel_7_Pro`.
+
 ## 0.1.0 - 2026-11-17
 
 First release.

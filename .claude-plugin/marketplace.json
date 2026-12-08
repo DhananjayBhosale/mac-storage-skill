@@ -1,22 +1,23 @@
 {
-  "name": "storage-skill",
+  "name": "mac-storage-skill",
   "owner": {
     "name": "Dhananjay Bhosale"
   },
   "metadata": {
-    "description": "An agent skill that frees disk space on a Mac safely: clears rebuildable developer caches, leaves project data to its owners, and reports what needs a human decision.",
-    "version": "0.1.0",
-    "repository": "https://github.com/DhananjayBhosale/storage-skill"
+    "description": "An agent skill that frees disk space safely: clears rebuildable developer caches, leaves project data to its owners, and reports what needs a human decision.",
+    "version": "0.2.0"
   },
   "plugins": [
     {
       "name": "storage",
       "source": "./",
       "strict": false,
-      "description": "Free disk space on a Mac safely. Measures, clears shared caches that rebuild on their own, informs other agent sessions about their own project data, and reports decisions for the human.",
-      "version": "0.1.0",
+      "description": "Free disk space safely on macOS or Linux. Measures, clears shared caches that rebuild on their own, informs other agent sessions about their own project data, and reports decisions for the human.",
+      "version": "0.2.0",
+      "repository": "https://github.com/DhananjayBhosale/mac-storage-skill",
+      "license": "MIT",
       "category": "productivity",
-      "tags": ["disk-space", "storage", "cleanup", "macos", "xcode", "android", "developer-tools"],
+      "keywords": ["disk-space", "storage", "cleanup", "macos", "linux", "xcode", "android", "developer-tools"],
       "skills": ["./skills/storage"]
     }
   ]

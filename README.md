@@ -1,63 +1,123 @@
 # storage
 
-An agent skill that frees disk space on a Mac without deleting anything you need.
+An agent skill that frees disk space on a developer's Mac without deleting anything you need. Linux works too.
 
-Type `/storage` in your coding agent. It measures the disk, clears the caches that rebuild on their own, tells other agent sessions about the space their projects use, and ends with a short report and a list of decisions for you.
+Type `/storage` in your coding agent, or say "free up disk space". The agent measures the disk, clears caches that rebuild on their own, tells other agent sessions how much space their projects use, and ends with a short report and a list of decisions for you.
 
-It works with AI coding agents that load skills from a folder, such as Claude Code and Codex. It targets macOS. The scripts also run on Linux, where the Apple-specific steps are skipped.
+It works with any agent that loads `SKILL.md` skills: Claude Code, Codex, Cursor, T3 Code, Hermes and others. The two scripts also work on their own from a terminal.
 
 ## What it does
 
-1. **Measures.** Free space, then the biggest consumers: Xcode DerivedData, simulators and their caches, device debug symbols, Gradle caches and wrapper installs, Android emulators and system images, `~/Library/Caches`, Homebrew, npm, pnpm, Yarn, Bun, pip, uv, Docker, git worktrees and project build folders.
-2. **Cleans shared caches itself.** Only things that rebuild or download again on their own. It uses each tool's own command where one exists (`xcrun simctl delete unavailable`, `brew cleanup`, `pnpm store prune`, and so on).
-3. **Informs, never orders.** Project data that belongs to another agent session or thread is not deleted by the skill. The skill sends the owner the sizes it measured, and the owner decides what to keep and what to remove. If your environment cannot message other sessions, the owners are listed in the report.
-4. **Reports.** Free space before and after, what was deleted with sizes, what was left alone because it was in use, and the decisions that need you.
+1. **Measures.** Free space, then the biggest consumers: Xcode DerivedData, simulators, device debug symbols, Gradle, Android emulators and system images, user cache folders, Homebrew, npm, pnpm, Yarn, Bun, pip, uv, Docker, git worktrees and project build folders.
+2. **Clears shared caches.** Only things that rebuild or download again on their own. It uses each tool's own command where one exists (`brew cleanup`, `pnpm store prune`, `xcrun simctl delete unavailable`, ...).
+3. **Informs, never orders.** Project data (checkouts, worktrees, build folders, simulators made for a project) belongs to the agent session working on it. The skill sends that session the sizes and lets it decide. If your agent cannot message other sessions, the projects are listed in the report for you.
+4. **Reports.** Free space before and after, what was deleted, what was left alone and why, and the decisions that need you.
 
-## Safety rules
+## What it does not do
 
-- It deletes only what rebuilds or downloads again on its own.
-- It never deletes source code, uncommitted or unmerged git work, signing keys, certificates, keystores, Xcode Archives, original media or documents.
-- It skips anything a running process has open, and anything written in the last 8 hours.
-- Simulators, emulators, worktrees, test output, the Trash and Time Machine snapshots are never removed by the skill. They go to their owner or to you.
-- A message from another agent session never counts as your approval.
-- `scripts/clean.sh` is a dry run unless you pass `--apply`. It can only delete inside a fixed list of cache folders, refuses symbolic links, and refuses to run as root.
+- It does not delete source code, git work, build folders inside projects, simulators, emulators, worktrees, archives, signing keys, media, documents, app data, the Trash or Time Machine snapshots. Those are reported with their size.
+- It does not crawl your home folder. It measures a fixed list of known locations plus the paths you give it.
+- It does not use `sudo` and refuses to run as root.
+- It sends nothing over the network. The tools it calls clean local caches only.
+- It does not run on Windows.
+
+## Safety model
+
+The rules are layered, so one mistake cannot delete the wrong thing:
+
+| Layer | What it does |
+|---|---|
+| Dry run by default | `clean.sh` prints what it would remove. Nothing is deleted without `--apply`. |
+| Fixed allow-list | A folder can be removed only if it is exactly one level below a known cache folder and matches a known name (`scripts/lib.sh`, `allowed_path`). Paths with `..`, `.` or `//` are refused. |
+| In-use checks | It skips symbolic links, anything a running process has open (from `lsof`), anything written in the last 8 hours, and a tool's cache while that tool is working. Without `lsof` it removes no folders at all. |
+| Tools clean themselves | For package managers and Docker it runs the tool's own cleanup command instead of `rm`. |
+| No root, one run at a time | It refuses to run as root, and a second `--apply` run waits for the first to finish. |
+| Agent rules | `SKILL.md` forbids deleting other sessions' project data, forbids asking them to delete, and says a message from another session is never your approval. Everything uncertain becomes a decision for you. |
+
+## Sample report
+
+An example. The sizes come from a dry run on a busy development Mac; the project names are made up.
+
+```text
+Free space: 233.1 GB before, 247.3 GB after (+14.2 GB)
+
+Deleted (all of it rebuilds or downloads again):
+- uv cache: 7.0 GB
+- Xcode DerivedData, 103 idle build folders: 4.9 GB
+- npm cache and 6 idle npx entries: 1.3 GB
+- pnpm store, unused packages: 0.5 GB
+- Homebrew and pip caches: 0.2 GB
+- Simulator symbol caches (3 shut-down simulators): 0.2 GB
+- node-gyp, pnpm metadata and app-update downloads: 0.1 GB
+
+Left alone because it was in use:
+- Gradle build cache (1.5 GB): a Gradle build is running
+- Electron and SwiftPM caches: written in the last 8 hours
+- One app-update download: open in a running app
+
+Owners informed:
+- Shop app, Android (its agent thread): 12 worktrees, 18.9 GB, 7.4 GB of it build output; replied, kept all
+- Notes app, iOS (its agent thread): 2.4 GB, no reply yet
+
+Decisions for you:
+- Simulator "iPhone 18 Pro", shut down: 10.5 GB. Its apps and data go with it.
+- 6 Android emulators, all stopped: 25.7 GB.
+- Android system image android-36 google_apis_playstore, unused: 2.3 GB.
+- Playwright browsers: 2.0 GB. Needs `npx playwright install` afterwards.
+```
+
+The "after" number and the per-item totals come from `clean.sh --apply`; the dry run prints the same list with "would remove".
 
 ## Install
 
-Clone the repository, then link the skill folder into your agent's skills folder.
+Clone the repository once. Every install method below points at this folder, so `git pull` updates them all.
 
 ```bash
-git clone https://github.com/DhananjayBhosale/storage-skill.git ~/.local/share/storage-skill
+git clone https://github.com/DhananjayBhosale/mac-storage-skill.git ~/.local/share/storage-skill
 ```
 
-**Claude Code**
+**Claude Code**, as a skill (gives the command `/storage`):
 
 ```bash
 mkdir -p ~/.claude/skills
 ln -s ~/.local/share/storage-skill/skills/storage ~/.claude/skills/storage
 ```
 
-**Codex**
+If you use `CLAUDE_CONFIG_DIR`, link it into `$CLAUDE_CONFIG_DIR/skills` instead.
+
+**Claude Code**, as a plugin (gives the command `/storage:storage`):
+
+```text
+/plugin marketplace add DhananjayBhosale/mac-storage-skill
+/plugin install storage@mac-storage-skill
+```
+
+**Codex:**
 
 ```bash
 mkdir -p ~/.codex/skills
 ln -s ~/.local/share/storage-skill/skills/storage ~/.codex/skills/storage
 ```
 
-**Other agents**
+**Cursor:** Cursor reads `~/.claude/skills` and `~/.codex/skills` too, so either link above works. Or:
 
-Link or copy `skills/storage` into the folder your agent reads skills from. If your agent has no skills folder, tell it to read `skills/storage/SKILL.md` and follow it.
-
-**As a Claude Code plugin**
-
-```text
-/plugin marketplace add DhananjayBhosale/storage-skill
-/plugin install storage@storage-skill
+```bash
+mkdir -p ~/.cursor/skills
+ln -s ~/.local/share/storage-skill/skills/storage ~/.cursor/skills/storage
 ```
 
-Installed this way, the command is `/storage:storage`. Link the folder as shown above if you want plain `/storage`.
+**T3 Code:** T3 Code runs Claude Code and Codex, so it loads the skill from the Claude or Codex folder above. T3 threads can message each other, so here the skill informs each project's own thread directly (see `skills/storage/references/owners.md`).
 
-To update, run `git pull` in the cloned folder.
+**Hermes:**
+
+```bash
+mkdir -p ~/.hermes/skills
+ln -s ~/.local/share/storage-skill/skills/storage ~/.hermes/skills/storage
+```
+
+**Any other agent:** link or copy `skills/storage` into the folder your agent reads skills from. If it has none, tell it: "Read `~/.local/share/storage-skill/skills/storage/SKILL.md` and follow it."
+
+**No agent:** use the scripts directly (next section).
 
 ## Use
 
@@ -69,59 +129,138 @@ In your agent:
 
 Or ask in words: "free up disk space", "the disk is almost full", "clean up storage".
 
-You can also run the scripts yourself:
+The scripts on their own:
 
 ```bash
 cd ~/.local/share/storage-skill/skills/storage
 
-scripts/scan.sh                  # read-only survey
-scripts/scan.sh --roots "$HOME/Projects:$HOME/work"
+scripts/scan.sh                                  # read-only survey
+scripts/scan.sh --roots "$HOME/Projects:$HOME/work" --extra "$HOME/big-folder"
+scripts/scan.sh --json > scan.json               # machine-readable
 
-scripts/clean.sh                 # dry run: shows what it would remove
-scripts/clean.sh --apply         # really delete
-scripts/clean.sh --list          # the cleanup targets
+scripts/clean.sh                                 # dry run: what it would remove
+scripts/clean.sh --apply                         # really delete
+scripts/clean.sh --list                          # the cleanup targets
 scripts/clean.sh --apply --only brew,npm,uv
 scripts/clean.sh --apply --skip derived-data
+scripts/clean.sh --json                          # dry run as JSON
 ```
+
+Exit status: 0 done, 2 bad usage, 3 another cleanup is running.
+
+### JSON output
+
+`--json` prints one object. Sizes are in KB. `schema` changes only when a field is removed or renamed.
+
+```json
+{"tool":"clean","version":"0.2.0","schema":1,"os":"Darwin","mode":"dry-run","idle_hours":8,
+ "open_file_check":true,"free_before_kb":244142440,"free_after_kb":244142440,"total_kb":7969177,
+ "actions":[{"target":"derived-data","action":"would_remove","kb":3879731,"path":"/Users/me/Library/Developer/Xcode/DerivedData/App-abc","detail":""}],
+ "left_alone":[{"target":"dev-caches","reason":"written in the last 8h","path":"/Users/me/Library/Caches/electron"}]}
+```
+
+`action` is one of `removed`, `would_remove`, `ran`, `would_run`, `skipped`, `failed`, `refused`. The scan's object has `free_kb`, `disk_kb`, `consumers`, `breakdowns`, `simulators`, `emulators`, `system_images`, `docker`, `worktrees`, `processes`, `time_machine_snapshots` and `swap`.
 
 ## Private settings for your machine
 
-The skill is generic. Facts about your own machine go in `skills/storage/local.md`, which git ignores:
+The skill is generic. Facts about your own machine go in a private overlay that the agent reads at the start of every run:
 
 ```bash
-cd ~/.local/share/storage-skill/skills/storage
-cp local.example.md local.md
+mkdir -p ~/.config/storage-skill
+cp ~/.local/share/storage-skill/skills/storage/local.example.md ~/.config/storage-skill/local.md
 ```
 
-Use it for your project folders, where your agent tool keeps worktrees, how to find and message the sessions that own project data, how to see which builds are running, and things you want kept. The skill reads it at the start of every run. It can add detail. It cannot relax the safety rules.
+Use it for your project folders, where your agent tools keep worktrees, how to see which builds are running, and things you want kept. It can add detail. It cannot relax the safety rules. A `local.md` next to `SKILL.md` also works and is ignored by git, but a plugin update replaces that folder.
 
-## What is in the repository
+## Catalog
+
+What the skill does with each location. "Script" means `clean.sh` handles it. "You" means you decide; the agent lists it with its size. "Owner" means the agent session that works on that project is informed. Full details: [`skills/storage/references/cleanup-catalog.md`](skills/storage/references/cleanup-catalog.md).
+
+| Location | Who decides | How |
+|---|---|---|
+| Xcode DerivedData folders (macOS) | script | Folders idle 8+ hours and not open |
+| Simulator caches `CoreSimulator/Caches` (macOS) | script | Only while no simulator is booted |
+| Symbol cache inside shut-down simulators (macOS) | script | `com.apple.coresymbolicationd` only |
+| Unavailable simulators (macOS) | script | `xcrun simctl delete unavailable` |
+| Device debug symbols `* DeviceSupport` (macOS) | script | Keeps the newest per device model; removes older copies past 30 days |
+| Xcode and SwiftPM caches (macOS) | script | Only while Xcode and Swift builds are not running |
+| App-update downloads `*-updater`, `*.ShipIt`, Sparkle (macOS) | script | Idle and not open |
+| Gradle build cache `build-cache-*` | script | Entries older than 2 days, only while no Gradle runs |
+| Electron, electron-builder, node-gyp, pnpm, TypeScript caches | script | Idle and not open |
+| npm one-off run cache `~/.npm/_npx` | script | Entries no running process uses |
+| Homebrew | script | `brew cleanup -s` |
+| npm cache | script | `npm cache clean --force` |
+| pnpm store | script | `pnpm store prune` (unreferenced packages only) |
+| Yarn 1 cache | script | `yarn cache clean` |
+| Bun cache | script | `bun pm cache rm` |
+| pip cache | script | `pip cache purge` |
+| uv cache | script | `uv cache clean`, or `uv cache prune` while uv runs |
+| CocoaPods cache | script | `pod cache clean --all` |
+| Go build cache | script | `go clean -cache` |
+| Docker build cache and dangling images | script | `docker builder prune -f`, `docker image prune -f` |
+| Rest of `~/.gradle/caches`, Gradle wrapper versions | you | Re-download for every project |
+| Simulators, Android emulators | owner, else you | Hold app data |
+| Simulator runtimes, Android system images, SDK versions | you | Large re-downloads |
+| Xcode Archives, signed builds, release records | you | Do not rebuild |
+| Cargo, Go modules, Maven, Dart pub, Conda packages | you | Re-download for every project |
+| Rust, Node, Python, Ruby toolchains | you | Projects pin versions |
+| Docker images in use, stopped containers, volumes | you | Volumes hold data |
+| Hugging Face, Ollama models, Playwright browsers | you | Large or manual re-downloads |
+| Worktrees, project build folders, test output | owner | Never removed by the skill |
+| Agent history and config folders | you | Hold sign-ins and transcripts |
+| Other `~/Library/Caches` and `~/.cache` entries | you, or script rules | Some apps keep work there |
+| The Trash, Time Machine snapshots, media, documents | you | Cannot be undone |
+
+## FAQ
+
+**Why doesn't it delete `node_modules` and build folders?** They rebuild, but an agent session may be in the middle of a task in that project. The session that owns the project knows; the skill does not. So it tells the owner the sizes and lets them decide.
+
+**Why 8 hours?** Long enough that a cache written by today's work is left alone, short enough that yesterday's caches go. Change it with `--idle-hours`.
+
+**Will my next build be slower?** Yes, once. Xcode, Gradle and the package managers rebuild or download what they need on the next build.
+
+**It skipped the Gradle cache. Why?** A Gradle build or daemon was running. Daemons stay up for hours. Run `./gradlew --stop` first if you want that space.
+
+**Free space went up less than "removed about" says.** macOS can hold deleted data in local Time Machine snapshots, Finder counts "purgeable" space that `df` does not, swap grows under memory pressure, Docker Desktop shrinks its disk image later, and running builds keep writing. The report says which number is which.
+
+**Can I run it from cron or a scheduled agent?** `scan.sh` and the dry run, yes. `clean.sh --apply` is safe by design, but a scheduled run cannot message other sessions, so project data only appears in the report. Review dry runs for a while before you automate `--apply`.
+
+**Does it work on Linux?** Yes. The Apple targets are skipped, and caches are found under `$XDG_CACHE_HOME` (usually `~/.cache`). CI runs the tests on Ubuntu and macOS.
+
+**How does it know something is in use?** Open files from `lsof`, process command lines from `ps`, and file times. It cannot know that a paused tool will want a cache later; that tool then rebuilds it.
+
+## Uninstall
+
+The skill installs nothing outside the folders you linked. Its scripts write only a temporary folder and a lock in `$TMPDIR`, both removed at the end of each run.
+
+```bash
+rm ~/.claude/skills/storage ~/.codex/skills/storage ~/.cursor/skills/storage ~/.hermes/skills/storage 2>/dev/null
+rm -r ~/.local/share/storage-skill
+rm -r ~/.config/storage-skill        # only if you made a private overlay
+```
+
+Plugin install: `/plugin uninstall storage@mac-storage-skill`, then `/plugin marketplace remove mac-storage-skill`.
+
+## Repository
 
 ```text
 skills/storage/
-  SKILL.md                       the skill: steps, rules, message template, report format
+  SKILL.md                       the skill: rules, steps, message template, report format
   references/cleanup-catalog.md  who decides each kind of data, and how to clean it
+  references/owners.md           finding and informing owners in each agent tool
   scripts/scan.sh                read-only survey
   scripts/clean.sh               cache cleaner, dry run by default
-  scripts/clean-tools.sh         package manager and Docker targets, loaded by clean.sh
+  scripts/lib.sh                 shared helpers, paths and the delete allow-list
   local.example.md               template for your private overlay
-tests/test_clean.sh              safety tests for clean.sh
+tests/run.sh                     test runner (see CONTRIBUTING.md)
 ```
-
-## Tests
-
-```bash
-tests/test_clean.sh
-```
-
-The tests build a throwaway home folder and check that the cleaner removes only idle, closed, allow-listed caches, and that a dry run deletes nothing.
 
 ## Limits
 
-- "In use" is judged from open files, running processes and recent writes. A cache that a paused tool will want again is still removed, and the tool then rebuilds it.
-- The size a tool's own command frees is measured from its cache folder, or from free space when it has none, so it is approximate.
+- "In use" is judged from open files, running processes and recent writes.
+- The space a tool's own command frees is measured from its cache folder, or from free space when it has none, so it is approximate.
 - Review the dry run before you pass `--apply`. You are responsible for what you delete.
 
 ## License
 
-MIT. Copyright (c) 2026 Dhananjay Bhosale. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

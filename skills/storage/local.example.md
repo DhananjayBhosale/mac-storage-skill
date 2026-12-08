@@ -1,8 +1,11 @@
 # Local overlay (example)
 
-Copy this file to `local.md` in the same folder and edit it. `local.md` is ignored by git, so facts about your machine stay private. The skill reads `local.md` at the start of every run. It can add detail to the skill. It cannot relax the safety rules.
+Facts about your own machine go in a private overlay. The skill reads the first of these that exists:
 
-Delete any section you do not need.
+1. `~/.config/storage-skill/local.md` (or `$XDG_CONFIG_HOME/storage-skill/local.md`). Best choice: it survives plugin updates and re-installs.
+2. `local.md` next to `SKILL.md`. Git ignores it, but a plugin update replaces that folder.
+
+Copy this file to one of those places and edit it. It can add detail to the skill. It cannot relax the safety rules. Delete any section you do not need.
 
 ## Paths
 
@@ -14,22 +17,21 @@ scripts/scan.sh \
   --extra "$HOME/path/to/agent-tool-data:$HOME/path/to/large-folder"
 ```
 
+The same values can come from the `STORAGE_ROOTS` and `STORAGE_EXTRA_PATHS` environment variables.
+
 ## Where agent worktrees live
 
 - Example: `~/agent-tool/worktrees/<project>/<worktree>`, created and removed by the agent tool. Do not remove them by hand; close or archive the session in the tool instead.
 
-## How to find the owner of project data
+## How to find and inform the owner of project data
 
-- Example: list sessions with `<tool or command>`, then search by project name, worktree folder name, simulator name or emulator name.
+`references/owners.md` covers T3 Code, Claude Code, Codex and Cursor. Add only what is special here.
 
-## How to inform an owner
-
-- Example: send one message per owner with `<tool or command>`. Use the message template from `SKILL.md` unchanged.
-- If a run cannot message anyone (a scheduled or headless run), list the owners in the report.
+- Example: several agent accounts exist, each with its own config folder (`~/.claude-work`, `~/.claude-personal`). Sessions under any of them can own project data.
 
 ## How to see what is in use right now
 
-- Example: `<command>` prints the builds and simulators that are running. Leave everything it lists alone.
+- Example: `<command>` prints the builds and simulators that are running. Leave everything it lists alone, and pass the matching targets to `scripts/clean.sh --skip`.
 
 ## Keep on purpose
 
