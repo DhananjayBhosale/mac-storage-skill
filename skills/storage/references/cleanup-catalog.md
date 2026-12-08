@@ -14,7 +14,7 @@ Who decides each kind of data, and how to clean it when cleaning is allowed.
 | `~/Library/Developer/Xcode/DerivedData/*` | Build output and indexes. Xcode rebuilds them. | script | Folders idle for 8+ hours. Leave any project that is building or testing. |
 | `~/Library/Developer/Xcode/* DeviceSupport/*` | Debug symbols copied from a connected device. Xcode copies them again in a few minutes. | script | The script keeps the newest copy per device model and removes older copies that are also more than 30 days old. |
 | `~/Library/Developer/CoreSimulator/Caches` | Simulator dyld caches. They rebuild at the next boot. | script | Only when no simulator is booted. |
-| Unavailable simulators | Devices whose runtime was removed. They cannot boot. | script | `xcrun simctl delete unavailable` |
+| Unavailable simulators | Devices whose runtime is missing. They cannot boot until the runtime is back, and they still hold their apps and data. | human | `clean.sh --apply --only simctl-unavailable` runs `xcrun simctl delete unavailable`, only when the human asks. It is never part of a default run. |
 | Symbol cache inside a shut-down simulator | `data/Library/Caches/com.apple.coresymbolicationd`. Rebuilds at the next boot. | script | Shut-down and idle simulators only. |
 | `~/Library/Developer/CoreSimulator/Devices/<UDID>` | A simulator with its apps and data. | owner, or human if it has no owner | The owner may `xcrun simctl erase` or `delete` it. |
 | Simulator runtimes | Several GB each. A new download is needed after removal. | human | `xcrun simctl runtime list`, then `xcrun simctl runtime delete <id>`. Never remove one that an existing simulator uses. |
@@ -26,7 +26,7 @@ Who decides each kind of data, and how to clean it when cleaning is allowed.
 
 | Location | What it is | Who decides | How |
 |---|---|---|---|
-| `~/.gradle/caches/build-cache-*` | Gradle build cache. | script | Entries older than 2 days, and only while no Gradle build or daemon runs. |
+| `~/.gradle/caches/build-cache-*` | Gradle build cache. | script | Entries 2 days old or more, only while no Gradle build or daemon runs and nothing has the cache open, and only when the Gradle home is inside the home folder. |
 | `~/.gradle/caches` (the rest) | Downloaded dependencies and transforms. Gradle removes unused entries itself after about 30 days. | human, when it is very large | A full delete forces every project to download again. Only suggest it when no Gradle daemon is running. |
 | `~/.gradle/wrapper/dists/*` | One Gradle install per version. | human | Downloads again when a project needs that version. List sizes, and say which versions no project's `gradle-wrapper.properties` names, if you checked. |
 | `~/.android/avd/*.avd` | An emulator with its data. | owner, or human if it has no owner | The owner may run `avdmanager delete avd -n <name>`. Never delete a running one. |

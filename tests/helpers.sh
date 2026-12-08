@@ -13,8 +13,9 @@ TEST_BASH=${TEST_BASH:-bash}
 
 FAKE=$(mktemp -d "${TMPDIR:-/tmp}/storage-test.XXXXXX") || exit 1
 FAKE=$(cd "$FAKE" && pwd -P)
-mkdir -p "$FAKE/home" "$FAKE/tmp" "$FAKE/shims" "$FAKE/out"
-H="$FAKE/home"
+mkdir -p "$FAKE/my home" "$FAKE/tmp" "$FAKE/shims" "$FAKE/out"
+# The home folder name has a space, so every test also checks quoting.
+H="$FAKE/my home"
 SHIMS="$FAKE/shims"
 OUT="$FAKE/out"
 # A short PATH keeps real tools (brew, npm, docker...) out of the tests.
@@ -45,8 +46,10 @@ old() { find "$1" -exec touch -h -t 202001010000 {} + 2>/dev/null; }
 hold() { tail -f "$1" >/dev/null 2>&1 & HOLDERS="$HOLDERS $!"; }
 
 # run_clean ARGS... - run clean.sh against the fake home. Output goes to $OUT/last.
+# RUN_HOME overrides the home folder for one run (for example a symlink to it).
 run_clean() {
-  env HOME="$H" TMPDIR="$FAKE/tmp" PATH="$TEST_PATH" STORAGE_SKILL_PROCS="$FAKE/procs" \
+  env HOME="${RUN_HOME:-$H}" TMPDIR="$FAKE/tmp" XDG_RUNTIME_DIR="$FAKE/tmp" PATH="$TEST_PATH" \
+    STORAGE_SKILL_TEST=1 STORAGE_SKILL_PROCS="$FAKE/procs" \
     "$TEST_BASH" "$CLEAN" "$@" > "$OUT/last" 2>&1
 }
 run_scan() {

@@ -24,6 +24,7 @@ A target belongs in `clean.sh` only if all of this is true:
 Then:
 
 - Add the folder to `allowed_path` (exact names, one level below a cache root) or use `run_cmd` with the tool's own command.
+- If what it deletes does not rebuild on its own, add it to `OPT_IN_TARGETS` in `clean.sh` so it runs only with `--only`.
 - Add tests for the dry run and `--apply`, including a case that must be left alone.
 - Add a row to `references/cleanup-catalog.md` and to the catalog table in `README.md`, and a line to `CHANGELOG.md`.
 
@@ -36,7 +37,7 @@ The tests never touch your real files. They use a throwaway home folder and thes
 | Variable | Effect |
 |---|---|
 | `STORAGE_SKILL_OS` | `Darwin` or `Linux`: apply that system's rules on any machine. |
-| `STORAGE_SKILL_PROCS` | A file that replaces the process list in `clean.sh`, so "tool is busy" cases are repeatable. |
+| `STORAGE_SKILL_PROCS` | A file that replaces the process list in `clean.sh`, so "tool is busy" cases are repeatable. Honoured only together with `STORAGE_SKILL_TEST=1`, and the output then says "test mode". |
 | `TEST_BASH` | The bash that runs the scripts under test. |
 
 ## Style

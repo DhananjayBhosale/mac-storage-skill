@@ -14,7 +14,8 @@ mk "$DD/NewApp-bbb"
 mk "$DD/OpenApp-ccc"
 mk "Library/Caches/electron"
 mk "Library/Caches/SomeApp"
-mk "Library/Caches/thing-updater"
+mk "Library/Caches/thing-updater/pending"
+mk "Library/Caches/other-updater"
 mk ".cache/node-gyp"
 mk ".cache/SomeTool"
 mk ".npm/_npx/abc123"
@@ -28,6 +29,9 @@ mk "$DS/iPhone18,2 27.0 (A)"
 mk "$DS/iPhone18,2 27.1 (B)"
 mk "$DS/iPad16,1 26.3 (C)"
 ln -s "$H/Projects/app" "$H/$DD/Link-ddd"
+# DerivedData moved to another disk and linked back, as many people do.
+mkdir -p "$FAKE/ext-dd/OpenExt-eee" "$FAKE/ext-dd/IdleExt-fff"
+echo data > "$FAKE/ext-dd/OpenExt-eee/file"; echo data > "$FAKE/ext-dd/IdleExt-fff/file"
 
 old "$H"
 # Things that must look recent.
@@ -35,13 +39,21 @@ touch "$H/$DD/NewApp-bbb/file"
 echo x > "$H/.gradle/caches/build-cache-1/new-entry"
 # Device symbols: 27.1 is newer than 27.0; both are older than the age limit.
 touch -t 202101010000 "$H/$DS/iPhone18,2 27.1 (B)"
+old "$FAKE/ext-dd"
 # A running process holds a file open inside OpenApp-ccc.
 hold "$H/$DD/OpenApp-ccc/file"
+hold "$FAKE/ext-dd/OpenExt-eee/file"
 # A process runs code from one npx entry.
 echo "node $H/.npm/_npx/inuse456/node_modules/tool/cli.js" > "$FAKE/procs"
 sleep 1
 
 TARGETS="derived-data,dev-caches,npx-cache,gradle-build-cache,device-support"
+
+echo "-- a symlink on the path does not hide an open folder"
+ln -s "$H" "$FAKE/homelink"
+RUN_HOME="$FAKE/homelink" run_clean --only derived-data,dev-caches --verbose
+check "through a symlinked home, the open folder is left alone" grep -q "left alone, a running process has it open: $FAKE/homelink/$DD/OpenApp-ccc" "$OUT/last"
+check "through a symlinked home, idle caches are still found" grep -q "would remove .*: $FAKE/homelink/Library/Caches/electron" "$OUT/last"
 
 echo "-- dry run deletes nothing"
 check "dry run exits 0" run_clean --only "$TARGETS"
@@ -73,6 +85,7 @@ exists "$DD/Link-ddd"
 exists "Projects/app/build/file"
 gone "Library/Caches/electron"
 gone "Library/Caches/thing-updater"
+exists "Library/Caches/other-updater/file"
 exists "Library/Caches/SomeApp/file"
 gone ".cache/node-gyp"
 exists ".cache/SomeTool/file"
@@ -86,6 +99,32 @@ gone "$DS/iPhone18,2 27.0 (A)"
 exists "$DS/iPhone18,2 27.1 (B)"
 exists "$DS/iPad16,1 26.3 (C)"
 check "apply reports what it removed" grep -q "removed about" "$OUT/last"
+
+echo "-- a symlinked DerivedData folder"
+mv "$H/$DD" "$FAKE/dd-moved" && ln -s "$FAKE/ext-dd" "$H/$DD"
+run_clean --apply --only derived-data
+check "an open folder inside a symlinked DerivedData is kept" [ -e "$FAKE/ext-dd/OpenExt-eee/file" ]
+check "an idle folder inside a symlinked DerivedData is removed" [ ! -e "$FAKE/ext-dd/IdleExt-fff" ]
+rm "$H/$DD" && mv "$FAKE/dd-moved" "$H/$DD"
+
+echo "-- without lsof no folder is removed"
+mkdir -p "$FAKE/nolsof" && printf '#!/bin/sh\nexit 1\n' > "$FAKE/nolsof/lsof" && chmod +x "$FAKE/nolsof/lsof"
+mk "Library/Caches/node-gyp"; old "$H/Library/Caches/node-gyp"
+TEST_PATH="$FAKE/nolsof:$TEST_PATH" run_clean --apply --only dev-caches
+exists "Library/Caches/node-gyp/file"
+check "warns that lsof is missing" grep -q "lsof is missing or failed" "$OUT/last"
+
+echo "-- --skip leaves a target out"
+mk ".npm/_npx/skipme"; old "$H/.npm/_npx/skipme"
+run_clean --apply --only dev-caches,npx-cache --skip npx-cache
+exists ".npm/_npx/skipme/file"
+gone "Library/Caches/node-gyp"
+
+echo "-- Gradle outside the home folder is not cleaned"
+mkdir -p "$FAKE/outside-gradle/caches/build-cache-1" && echo x > "$FAKE/outside-gradle/caches/build-cache-1/old"; old "$FAKE/outside-gradle"
+GRADLE_USER_HOME="$FAKE/outside-gradle" run_clean --apply --only gradle-build-cache
+check "an outside GRADLE_USER_HOME is left alone" [ -e "$FAKE/outside-gradle/caches/build-cache-1/old" ]
+check "says why" grep -q "GRADLE_USER_HOME is outside the home folder" "$OUT/last"
 
 echo "-- a running Gradle build protects the Gradle cache"
 echo x > "$H/.gradle/caches/build-cache-1/old-entry-2"; old "$H/.gradle/caches/build-cache-1/old-entry-2"
@@ -135,7 +174,8 @@ run_clean --apply --only npm
 check "a busy npm is left alone" not grep -q "cache clean" "$FAKE/npm.log"
 check "says npm is busy" grep -q "npm is installing right now" "$OUT/last"
 : > "$FAKE/procs"
-run_clean --apply --only npm,go-build
+run_clean --apply --only npm,go-build; rc=$?
+check "a failed tool command makes the exit status 1" [ "$rc" = 1 ]
 check "apply runs npm cache clean --force" grep -q "npm cache clean --force" "$FAKE/npm.log"
 check "apply reports what npm freed" grep -q "ran: npm cache clean --force, freed about" "$OUT/last"
 check "a failing tool is reported, not hidden" grep -q "FAILED: go clean -cache did not finish cleanly (exit 3)" "$OUT/last"
@@ -158,6 +198,49 @@ check "a busy Docker is left alone" grep -q "Docker is building or pulling right
 DOCKER_HOST=unix:///var/run/docker.sock run_clean --apply --only docker
 check "a local idle Docker is pruned" grep -q "docker builder prune -f" "$FAKE/docker.log"
 check "only dangling images are pruned" grep -q "docker image prune -f$" "$FAKE/docker.log"
+
+echo "-- simulators: deleting unavailable ones needs --only"
+mkdir -p "$H/Library/Developer/CoreSimulator/Devices/11111111-2222-3333-4444-555555555555/data/Library/Caches/com.apple.coresymbolicationd"
+old "$H/Library/Developer/CoreSimulator"
+cat > "$SHIMS/xcrun" <<'EOF2'
+#!/bin/sh
+echo "xcrun $*" >> "$HOME/../xcrun.log"
+case "$*" in
+  "simctl list devices booted") [ -e "$HOME/../xcrun-fail" ] && exit 1; echo "== Devices ==" ;;
+  "simctl list devices unavailable") echo "    Old Phone (11111111-2222-3333-4444-555555555555) (Shutdown) (unavailable, runtime profile not found)" ;;
+esac
+exit 0
+EOF2
+chmod +x "$SHIMS/xcrun"
+run_clean --skip npm,go-build,docker
+check "a default run does not offer to delete simulators" not grep -q "simctl-unavailable" "$OUT/last"
+run_clean --only simctl-unavailable
+check "--only simctl-unavailable lists them" grep -q "would remove .*1 unavailable simulators" "$OUT/last"
+check "a dry run never calls simctl delete" not grep -q "simctl delete" "$FAKE/xcrun.log"
+run_clean --apply --only simctl-unavailable
+check "--apply --only simctl-unavailable deletes them" grep -q "simctl delete unavailable" "$FAKE/xcrun.log"
+touch "$FAKE/xcrun-fail"
+run_clean --apply --only sim-caches
+check "if simctl cannot list booted simulators, simulator caches are left alone" grep -q "cannot tell which simulators are booted" "$OUT/last"
+check "the per-simulator cache is kept too" [ -e "$H/Library/Developer/CoreSimulator/Devices/11111111-2222-3333-4444-555555555555/data/Library/Caches/com.apple.coresymbolicationd" ]
+rm -f "$FAKE/xcrun-fail" "$SHIMS/xcrun"
+
+echo "-- the test process list needs test mode"
+run_clean --only npx-cache
+check "test mode is announced" grep -q "test mode: the process list comes from" "$OUT/last"
+env HOME="$H" TMPDIR="$FAKE/tmp" PATH="$TEST_PATH" STORAGE_SKILL_PROCS="$FAKE/procs" "$TEST_BASH" "$CLEAN" --only npx-cache > "$OUT/last" 2>&1
+check "without STORAGE_SKILL_TEST the file is ignored" not grep -q "test mode" "$OUT/last"
+
+echo "-- refusals"
+cat > "$FAKE/nolsof/id" <<'EOF2'
+#!/bin/sh
+[ "$1" = -u ] && { echo 0; exit 0; }
+exec /usr/bin/id "$@"
+EOF2
+chmod +x "$FAKE/nolsof/id"
+TEST_PATH="$FAKE/nolsof:$TEST_PATH" run_clean --only npx-cache; check "refuses to run as root" [ $? = 2 ]
+check "says why" grep -q "do not run this as root" "$OUT/last"
+env -u HOME PATH="$TEST_PATH" "$TEST_BASH" "$CLEAN" >/dev/null 2>&1; check "an unset HOME exits 2" [ $? = 2 ]
 
 echo "-- bad input is rejected"
 run_clean --only nope; check "unknown target" [ $? = 2 ]

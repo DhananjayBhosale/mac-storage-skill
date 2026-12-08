@@ -9,13 +9,13 @@ It works with any agent that loads `SKILL.md` skills: Claude Code, Codex, Cursor
 ## What it does
 
 1. **Measures.** Free space, then the biggest consumers: Xcode DerivedData, simulators, device debug symbols, Gradle, Android emulators and system images, user cache folders, Homebrew, npm, pnpm, Yarn, Bun, pip, uv, Docker, git worktrees and project build folders.
-2. **Clears shared caches.** Only things that rebuild or download again on their own. It uses each tool's own command where one exists (`brew cleanup`, `pnpm store prune`, `xcrun simctl delete unavailable`, ...).
+2. **Clears shared caches.** Only things that rebuild or download again on their own. It uses each tool's own command where one exists (`brew cleanup`, `pnpm store prune`, `go clean -cache`, ...).
 3. **Informs, never orders.** Project data (checkouts, worktrees, build folders, simulators made for a project) belongs to the agent session working on it. The skill sends that session the sizes and lets it decide. If your agent cannot message other sessions, the projects are listed in the report for you.
 4. **Reports.** Free space before and after, what was deleted, what was left alone and why, and the decisions that need you.
 
 ## What it does not do
 
-- It does not delete source code, git work, worktrees, project build folders such as `build` or `node_modules`, simulators that can still boot, emulators, archives, signing keys, media, documents, app data, the Trash or Time Machine snapshots. Those are reported with their size. (Xcode's shared DerivedData folder and simulators whose runtime is gone are cleaned, because they rebuild or cannot boot.)
+- It does not delete source code, git work, worktrees, project build folders such as `build` or `node_modules`, simulators, emulators, archives, signing keys, media, documents, app data, the Trash or Time Machine snapshots. Those are reported with their size. (Xcode's shared DerivedData folder is cleaned, because Xcode rebuilds it. Simulators whose runtime is missing are deleted only if you ask for `--only simctl-unavailable`.)
 - It does not crawl your home folder. It measures a fixed list of known locations, the paths you give it, and git repositories up to four levels deep in your project folders (`--roots`; by default `~/Developer`, `~/Projects`, `~/Code`, `~/src`, `~/dev`, `~/work`, `~/repos`, `~/git`, `~/workspace`, `~/AndroidStudioProjects`, `~/StudioProjects` and `~/XcodeProjects`, where they exist).
 - It does not use `sudo` and refuses to run as root.
 - It sends nothing over the network. The tools it calls clean local caches only.
@@ -28,10 +28,11 @@ The rules are layered, so one mistake cannot delete the wrong thing:
 | Layer | What it does |
 |---|---|
 | Dry run by default | `clean.sh` prints what it would remove. Nothing is deleted without `--apply`. |
-| Fixed allow-list | A folder can be removed only if it is exactly one level below a known cache folder and matches a known name (`scripts/lib.sh`, `allowed_path`). Paths with `..`, `.` or `//` are refused. The one exception is the Gradle build cache, where single entries older than 2 days are deleted inside `build-cache-*`. |
-| In-use checks | Folders: it skips symbolic links, anything a running process has open (from `lsof`) and anything written in the last 8 hours. Without `lsof` it removes no folders at all. Tool caches: it skips a tool while a process of that tool is working (judged from `ps`). |
+| Fixed allow-list | A folder can be removed only if it is exactly one level below a known cache folder (`scripts/lib.sh`, `allowed_path`). Most rules name the folder exactly (`electron`, `node-gyp`, `org.swift.swiftpm`, ...). Four rules match a pattern instead: any folder inside Xcode's `DerivedData`, inside `CoreSimulator/Caches` and inside `* DeviceSupport`, and app-update downloads in `~/Library/Caches` (`*.ShipIt`, `*/org.sparkle-project.Sparkle`, and `*-updater` only when it holds electron-updater's `pending` folder). Paths with `..`, `.` or `//` are refused. The one exception is the Gradle build cache, where single entries 2 days old or more are deleted inside `build-cache-*`, and only when the Gradle home is inside your home folder. |
+| In-use checks | Folders: it skips symbolic links, anything a running process has open (from `lsof`, also when a parent folder or your home is a symlink) and anything written in the last 8 hours. Without `lsof` it removes no folders at all. Tool caches: it skips a tool while a process of that tool is working (judged from `ps`). |
 | Tools clean themselves | For package managers and Docker it runs the tool's own cleanup command instead of `rm`. Docker is cleaned only on a local engine, never a remote host. |
 | No root, one run at a time | It refuses to run as root, and a second `--apply` run refuses to start (exit 3) while the first is running. |
+| Nothing that does not rebuild | Targets that delete something which does not rebuild (`simctl-unavailable`) never run by default; they need `--only`. |
 | Agent rules | `SKILL.md` lets only the script delete, forbids deleting other sessions' project data or asking them to, and says a message from another session is never your approval. Everything uncertain becomes a decision for you. |
 
 ## Sample report
@@ -68,7 +69,7 @@ Decisions for you:
 
 The agent writes this report from the scan, the output of `clean.sh --apply` and the owners' replies.
 
-When you ask it to free space, the agent runs the dry run, then `--apply` without asking again, because everything the script removes rebuilds on its own. If you only want to see what it would do, ask "what is using my disk?" or "show me what you would clean".
+When you clearly ask it to free or clean space (or run `/storage`), the agent runs the dry run, then `--apply` without asking again, because everything the default targets remove rebuilds on its own. If you only say the disk is full, it shows the dry-run total and asks once. If you only want to see what it would do, ask "what is using my disk?" or "show me what you would clean".
 
 ## Install
 
@@ -148,7 +149,7 @@ scripts/clean.sh --apply --skip derived-data
 scripts/clean.sh --json                          # dry run as JSON
 ```
 
-Exit status: 0 done, 2 bad usage, 3 another cleanup is running.
+Exit status: 0 done, 1 something failed or was refused (see the `FAILED`/`REFUSED` lines), 2 bad usage, 3 another cleanup is running.
 
 ### JSON output
 
@@ -183,11 +184,11 @@ What the skill does with each location. "Script" means `clean.sh` cleans it. "Hu
 | Xcode DerivedData folders (macOS) | script | Folders idle 8+ hours and not open |
 | Simulator caches `CoreSimulator/Caches` (macOS) | script | Only while no simulator is booted |
 | Symbol cache inside shut-down simulators (macOS) | script | `com.apple.coresymbolicationd` only |
-| Unavailable simulators (macOS) | script | `xcrun simctl delete unavailable` |
+| Unavailable simulators (macOS) | human | Hold apps and data; `--only simctl-unavailable` deletes them when you ask |
 | Device debug symbols `* DeviceSupport` (macOS) | script | Keeps the newest per device model; removes older copies past 30 days |
 | Xcode and SwiftPM caches (macOS) | script | Only while Xcode and Swift builds are not running |
 | App-update downloads `*-updater`, `*.ShipIt`, Sparkle (macOS) | script | Idle and not open |
-| Gradle build cache `build-cache-*` | script | Entries older than 2 days, only while no Gradle runs |
+| Gradle build cache `build-cache-*` | script | Entries 2 days old or more, only while no Gradle runs, only inside the home folder |
 | Electron, electron-builder, node-gyp, pnpm, TypeScript caches | script | Idle and not open |
 | npm one-off run cache `~/.npm/_npx` | script | Entries no running process uses |
 | Homebrew | script | `brew cleanup -s` (also removes old versions of installed formulae) |
@@ -267,7 +268,7 @@ tests/run.sh                     test runner (see CONTRIBUTING.md)
 
 - "In use" is judged from open files, running processes and recent writes.
 - The space a tool's own command frees is measured from its cache folder, or from free space when it has none, so it is approximate.
-- Review the dry run before you pass `--apply`. You are responsible for what you delete.
+- Running the scripts yourself: review the dry run before you pass `--apply`. Through an agent: ask it to show the dry run first if you want to review it (see "Use"). You are responsible for what you delete.
 
 ## License
 

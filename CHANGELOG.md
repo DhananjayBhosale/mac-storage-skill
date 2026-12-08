@@ -28,6 +28,21 @@
 - `scan.sh` runs git with `GIT_OPTIONAL_LOCKS=0`, so `git status` cannot rewrite an index during the scan.
 - Yarn is cleaned only when Yarn 1's global cache exists; Yarn 2+ caches belong to their projects.
 
+### Fixed (independent review, round 1)
+- The open-file check missed open folders when a parent folder or the home folder was a symlink (`lsof` prints physical paths). Both the path and its resolved form are checked now.
+- `simctl-unavailable` deleted simulators, with their apps and data, in every default run. It now runs only with `--only simctl-unavailable`.
+- The skill let an agent apply after a mere "my disk is full". It now applies without asking only on a clear request to free space; otherwise it shows the dry run and asks once.
+- `dev-caches` silently skipped its folders when the home path had a space.
+- A failed `xcrun simctl list devices booted` was read as "nothing booted"; simulator caches are now skipped then.
+- The Gradle rule now cleans only a Gradle home inside the home folder, and "2 days" means 2 days (`find -mtime` counted 3); same fix for the 30-day DeviceSupport limit.
+- `*-updater` cache folders count as app-update downloads only when they hold electron-updater's `pending` folder.
+- `STORAGE_SKILL_PROCS` needs `STORAGE_SKILL_TEST=1` and is announced, so a stray value cannot switch off the busy checks.
+- Exit status 1 when an action failed or was refused.
+- The lock uses `$XDG_RUNTIME_DIR` when set, and a stale-lock takeover re-checks the pid so two runs cannot both proceed.
+- Timeouts also stop the command's direct child processes.
+- `npm config get cache` runs from the same neutral folder as the cleanup.
+- Tests: the fake home folder name has a space; new tests for a symlinked home and DerivedData, no `lsof`, root refusal, unset `HOME`, `--skip`, unavailable simulators, a failing simctl query, Gradle outside home, and test mode.
+
 ### Fixed
 - An option without its value (`--only`, `--skip`, `--roots`, ...) looped forever. It now exits with status 2.
 - On Linux, the Gradle size estimate measured the current folder when no entry was old enough (`xargs` ran `du` with no arguments).

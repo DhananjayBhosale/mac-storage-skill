@@ -53,7 +53,12 @@ Read the "running now" section of the scan. Note every project, simulator, emula
 <skill folder>/scripts/clean.sh --apply   # the real run
 ```
 
-Always read the dry run first. Use `--skip a,b` to leave out a target that step 2 says is in use (`--list` shows the targets). When the user asked you to free space, run `--apply` after the dry run without asking again: everything the script removes rebuilds on its own. When the user only asked what uses the space, stop after the dry run and report. Add `--json` if you want to read the result as data. The script only removes items from a fixed list of cache folders, skips anything open or written in the last 8 hours, skips a tool's cache while that tool is working, and uses each tool's own cleanup command. Keep its output for the report.
+Always read the dry run first. Use `--skip a,b` to leave out a target that step 2 says is in use (`--list` shows the targets). Whether to run `--apply` depends on what the user said:
+- They explicitly asked you to free, clean or clear space (including running `/storage`): run `--apply` after the dry run without asking again. Everything the default targets remove rebuilds on its own.
+- They only said the disk is full or low, or anything else that is not a clear request to delete: show the dry-run total and the largest items, and ask once before `--apply`.
+- They only asked what uses the space: stop after the dry run and report.
+
+Never add `--only simctl-unavailable` on your own. It deletes simulators whose runtime is missing, with their apps and data; a missing runtime can come back after an Xcode update. List those simulators as a decision for the human instead. Add `--json` if you want to read the result as data. The script only removes items from a fixed list of cache folders, skips anything open or written in the last 8 hours, skips a tool's cache while that tool is working, and uses each tool's own cleanup command. Keep its output for the report.
 
 If the disk is nearly full, start with the package manager caches (`--only uv,npm,pnpm,brew,pip`). They free space fast and make room for the slower steps.
 
@@ -117,7 +122,7 @@ Sizes in GB. No item belongs in both "deleted" and "decisions". Copy every `FAIL
 
 - **Free space can fall while you clean.** Running builds and agents write new files, and heavy memory use grows swap. Measure before and after each large step, and say so in the report if other work used the space.
 - **`~/Library/Developer/CoreDevice` can look enormous.** It may be a virtual view of a booted simulator or connected device, not real disk use. Do not delete it.
-- **A simulator's size is mostly app data.** Erasing or deleting one is the owner's call. The script only clears the symbol cache of simulators that are shut down.
+- **A simulator's size is mostly app data.** Erasing or deleting one is the owner's call. By default the script only clears the symbol cache of simulators that are shut down. "Unavailable" simulators (runtime missing) are reported by the scan and are the human's decision.
 - **Android system images are shared.** Several emulators can use one image. Deleting an emulator does not need its image to go.
 - **The Gradle cache is skipped while any Gradle daemon runs.** Daemons stay up for hours after a build. If the user wants that space, they can stop the daemons with `./gradlew --stop` first.
 - **`uv cache clean` waits while uv tools are running.** The script uses `uv cache prune` in that case. Never pass `--force`.

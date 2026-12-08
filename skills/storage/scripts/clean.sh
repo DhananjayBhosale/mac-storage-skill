@@ -16,8 +16,10 @@
 # It never touches anything outside a short fixed list of cache folders (see
 # allowed_path in lib.sh, plus Gradle build-cache entries), anything a running
 # process has open, anything written in the last --idle-hours, symbolic links,
-# projects, simulators that can still boot, emulators, archives, the Trash or
-# documents. Exit status: 0 done, 2 bad usage, 3 another cleanup is running.
+# projects, simulators, emulators, archives, the Trash or documents.
+# simctl-unavailable (deletes simulators that cannot boot) runs only when named
+# in --only. Exit status: 0 done, 1 something failed or was refused, 2 bad
+# usage, 3 another cleanup is running.
 
 set -u
 
@@ -39,12 +41,12 @@ TARGETS="simctl-unavailable derived-data sim-caches device-support gradle-build-
 
 list_targets() {
   cat <<'EOF'
-simctl-unavailable  (macOS) Simulators whose runtime is gone: xcrun simctl delete unavailable
+simctl-unavailable  (macOS, only with --only) Delete simulators whose runtime is missing, with their apps and data
 derived-data        (macOS) Xcode DerivedData folders nothing has written to recently
 sim-caches          (macOS) Simulator dyld and symbol caches, only while no simulator is booted
 device-support      (macOS) Old device debug symbols; keeps the newest copy per device model
-gradle-build-cache  Gradle build-cache entries older than 2 days
-dev-caches          Electron, node-gyp, pnpm and TypeScript caches; on macOS also SwiftPM, Xcode and app-updater downloads
+gradle-build-cache  Gradle build-cache entries 2 days old or more, only inside the home folder
+dev-caches          Electron, node-gyp, pnpm and TypeScript caches; on macOS also SwiftPM, Xcode and app-update downloads
 npx-cache           Packages in the npm one-off run cache that no running process uses
 brew                brew cleanup -s
 npm                 npm cache clean --force
@@ -70,7 +72,7 @@ while [ $# -gt 0 ]; do
     --verbose) VERBOSE=1; shift ;;
     --list) list_targets; exit 0 ;;
     --version) echo "storage-skill clean.sh $STORAGE_SKILL_VERSION"; exit 0 ;;
-    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "clean.sh: unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -91,9 +93,14 @@ IFS=$old_ifs
 
 set_paths
 
+# Targets that run only when --only names them, because what they delete does not rebuild.
+OPT_IN_TARGETS="simctl-unavailable"
 wanted() {
   case ",$SKIP," in *",$1,"*) return 1 ;; esac
-  [ -z "$ONLY" ] && return 0
+  if [ -z "$ONLY" ]; then
+    case " $OPT_IN_TARGETS " in *" $1 "*) return 1 ;; esac
+    return 0
+  fi
   case ",$ONLY," in *",$1,"*) return 0 ;; esac
   return 1
 }
@@ -104,10 +111,18 @@ TOTAL="$WORK/total"; : > "$TOTAL"
 ACTIONS="$WORK/actions"; : > "$ACTIONS"
 SKIPS="$WORK/skips"; : > "$SKIPS"
 PROCS="$WORK/procs"
-# STORAGE_SKILL_PROCS (tests only): a file that stands in for the process list.
-if [ -n "${STORAGE_SKILL_PROCS:-}" ]; then cp "$STORAGE_SKILL_PROCS" "$PROCS"; else ps -Ao command= > "$PROCS" 2>/dev/null; fi
-LOCK="${TMPDIR:-/tmp}/storage-skill-clean-$(id -u).lock"
+# Tests only: STORAGE_SKILL_PROCS names a file that stands in for the process
+# list. It is honoured only together with STORAGE_SKILL_TEST=1, and announced.
+PROCS_NOTE=""
+if [ "${STORAGE_SKILL_TEST:-}" = 1 ] && [ -n "${STORAGE_SKILL_PROCS:-}" ]; then
+  cp "$STORAGE_SKILL_PROCS" "$PROCS"; PROCS_NOTE="test mode: the process list comes from $STORAGE_SKILL_PROCS"
+else
+  ps -Ao command= > "$PROCS" 2>/dev/null
+fi
+LOCK_DIR=$(abs_or "${XDG_RUNTIME_DIR:-}" "${TMPDIR:-/tmp}")
+LOCK="${LOCK_DIR%/}/storage-skill-clean-$(id -u).lock"
 HAVE_LOCK=0
+# shellcheck disable=SC2329 # called by the EXIT trap
 cleanup() {
   rm -rf "$WORK"
   if [ "$HAVE_LOCK" = 1 ]; then rm -rf "$LOCK"; fi
@@ -122,9 +137,15 @@ if [ "$APPLY" = 1 ]; then
       echo "clean.sh: another cleanup is already running (pid $other). Not starting a second one." >&2
       exit 3
     fi
-    rm -rf "$LOCK"; mkdir "$LOCK" 2>/dev/null || { echo "clean.sh: cannot create the lock $LOCK" >&2; exit 3; }
+    # Stale lock: move it aside (atomic), then take a new one. Two runs that
+    # both found the same stale lock are caught by the pid check below.
+    mv "$LOCK" "$LOCK.stale.$$" 2>/dev/null && rm -rf "$LOCK.stale.$$"
+    mkdir "$LOCK" 2>/dev/null || { echo "clean.sh: another cleanup took the lock $LOCK" >&2; exit 3; }
   fi
-  HAVE_LOCK=1; echo $$ > "$LOCK/pid"
+  echo $$ > "$LOCK/pid"
+  sleep 1
+  [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] || { echo "clean.sh: another cleanup took the lock $LOCK" >&2; exit 3; }
+  HAVE_LOCK=1
 fi
 
 TARGET=""
@@ -166,7 +187,15 @@ open_check() {
   fi
   [ "$(cat "$WORK/open-state")" = 1 ]
 }
-is_open() { grep -qF -- "$1/" "$OPEN_FILES" || grep -qxF -- "$1" "$OPEN_FILES"; }
+# is_open PATH - true when a process holds PATH or anything inside it open. lsof
+# prints physical paths, so a symlinked parent folder (or home) is resolved too.
+is_open() {
+  _o=${1%/}
+  if grep -qF -- "$_o/" "$OPEN_FILES" || grep -qxF -- "$_o" "$OPEN_FILES"; then return 0; fi
+  _r=$(phys "$_o") || return 0   # cannot resolve: treat as open
+  [ "$_r" != "$_o" ] || return 1
+  grep -qF -- "$_r/" "$OPEN_FILES" || grep -qxF -- "$_r" "$OPEN_FILES"
+}
 recently_written() { [ -n "$(find "$1" -mmin -"$IDLE_MIN" -print -quit 2>/dev/null)" ]; }
 
 # remove_path PATH [DETAIL] - delete one cache item if every guard passes.
@@ -224,7 +253,12 @@ out ""
 
 UUID_RE='[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}'
 BOOTED=""
-[ "$IS_MAC" = 1 ] && have xcrun && BOOTED=$(xcrun simctl list devices booted 2>/dev/null | grep -oE "$UUID_RE")
+BOOT_QUERY=0
+if [ "$IS_MAC" = 1 ] && have xcrun; then
+  if booted_out=$(xcrun simctl list devices booted 2>/dev/null); then
+    BOOT_QUERY=1; BOOTED=$(printf '%s\n' "$booted_out" | grep -oE "$UUID_RE")
+  fi
+fi
 
 # ------------------------------------------------------------ Apple targets
 TARGET=simctl-unavailable
@@ -253,7 +287,9 @@ if wanted "$TARGET" && [ "$IS_MAC" = 1 ] && [ -d "$XCODE/DerivedData" ]; then
 fi
 
 TARGET=sim-caches
-if wanted "$TARGET" && [ "$IS_MAC" = 1 ] && have xcrun; then
+if wanted "$TARGET" && [ "$IS_MAC" = 1 ] && have xcrun && [ "$BOOT_QUERY" != 1 ]; then
+  record skipped "" "$SIM_CACHES" "cannot tell which simulators are booted (xcrun simctl failed)"
+elif wanted "$TARGET" && [ "$IS_MAC" = 1 ] && have xcrun; then
   if [ -z "$BOOTED" ]; then
     for d in "$SIM_CACHES"/*/; do
       [ -d "$d" ] && remove_path "$d"
@@ -281,7 +317,7 @@ if wanted "$TARGET" && [ "$IS_MAC" = 1 ]; then
     done | sort -rn | while IFS="$(printf '\t')" read -r _ entry; do
       model=${entry##*/}; model=${model%% *}
       case "$seen" in *"|$model|"*) ;; *) seen="$seen$model|"; continue ;; esac
-      [ -n "$(find "$entry" -maxdepth 0 -mtime +"$DEVICE_SUPPORT_DAYS" -print 2>/dev/null)" ] || continue
+      [ -n "$(find "$entry" -maxdepth 0 -mtime +"$((DEVICE_SUPPORT_DAYS - 1))" -print 2>/dev/null)" ] || continue
       remove_path "$entry"
     done
   done
@@ -289,29 +325,36 @@ fi
 
 # ------------------------------------------------------------- cache folders
 TARGET=gradle-build-cache
-if wanted "$TARGET" && proc_running 'GradleDaemon|GradleWrapperMain|gradlew|org\.gradle\.launcher'; then
+# find -mtime +N means "at least N+1 whole days", so N is one less than the age limit.
+GRADLE_MTIME=$((GRADLE_CACHE_DAYS - 1))
+if wanted "$TARGET" && ! child_or_below "$HOME" "$GRADLE_HOME"; then
+  record skipped "" "$GRADLE_HOME" "GRADLE_USER_HOME is outside the home folder"
+elif wanted "$TARGET" && proc_running 'GradleDaemon|GradleWrapperMain|gradlew|org\.gradle\.launcher'; then
   record skipped "" "$GRADLE_HOME/caches" "a Gradle build or daemon is running"
 elif wanted "$TARGET"; then
   for d in "$GRADLE_HOME"/caches/build-cache-*; do
     [ -d "$d" ] && [ ! -L "$d" ] || continue
     # find -exec du runs nothing when no file matches (xargs would measure the current folder).
-    kb=$(find "$d" -type f -mtime +"$GRADLE_CACHE_DAYS" ! -name '*.lock' ! -name 'gc.properties' -exec du -k {} + 2>/dev/null | awk '{s+=$1} END{print s+0}')
+    kb=$(find "$d" -type f -mtime +"$GRADLE_MTIME" ! -name '*.lock' ! -name 'gc.properties' -exec du -k {} + 2>/dev/null | awk '{s+=$1} END{print s+0}')
     [ "${kb:-0}" -gt 0 ] || continue
     if ! open_check; then skip "cannot check open files (lsof is missing)" "$d"; continue; fi
     if is_open "$d"; then skip "a running process has it open" "$d"; continue; fi
     if [ "$APPLY" = 1 ]; then
-      find "$d" -type f -mtime +"$GRADLE_CACHE_DAYS" ! -name '*.lock' ! -name 'gc.properties' -delete 2>/dev/null
-      record removed "$kb" "$d" "entries older than $GRADLE_CACHE_DAYS days"
+      find "$d" -type f -mtime +"$GRADLE_MTIME" ! -name '*.lock' ! -name 'gc.properties' -delete 2>/dev/null
+      record removed "$kb" "$d" "entries $GRADLE_CACHE_DAYS days old or more"
     else
-      record would_remove "$kb" "$d" "entries older than $GRADLE_CACHE_DAYS days"
+      record would_remove "$kb" "$d" "entries $GRADLE_CACHE_DAYS days old or more"
     fi
   done
 fi
 
 TARGET="dev-caches"
 if wanted "$TARGET"; then
-  roots="$XDG_CACHE"; [ "$USER_CACHE" != "$XDG_CACHE" ] && roots="$USER_CACHE $XDG_CACHE"
-  for root in $roots; do
+  prev_root=""
+  for root in "$USER_CACHE" "$XDG_CACHE"; do
+    # Quoted list: a home folder with spaces stays one path. On Linux both are the same folder.
+    [ "$root" = "$prev_root" ] && continue
+    prev_root=$root
     for name in $DEV_CACHE_NAMES; do
       [ -d "$root/$name" ] && remove_path "$root/$name"
     done
@@ -332,8 +375,11 @@ if wanted "$TARGET"; then
       fi
     fi
     # Leftover downloads from app updaters. The app downloads them again when it next updates.
+    # *-updater folders count only with electron-updater's "pending" download folder inside.
     for d in "$USER_CACHE"/*-updater "$USER_CACHE"/*.ShipIt "$USER_CACHE"/*/org.sparkle-project.Sparkle; do
-      [ -d "$d" ] && remove_path "$d" "app update download"
+      [ -d "$d" ] || continue
+      case "$d" in *-updater) [ -d "$d/pending" ] || continue ;; esac
+      remove_path "$d" "app update download"
     done
   fi
 fi
@@ -363,7 +409,7 @@ fi
 
 TARGET=npm
 if wanted "$TARGET" && have npm; then
-  npm_dir=$(npm config get cache 2>/dev/null); npm_dir=$(abs_or "$npm_dir" "$HOME/.npm")
+  npm_dir=$( (cd "$WORK" && npm config get cache) 2>/dev/null); npm_dir=$(abs_or "$npm_dir" "$HOME/.npm")
   if [ ! -d "$npm_dir/_cacache" ]; then
     :
   elif proc_running '(^|/| )npm(-cli\.js)? (install|ci|i|update|cache)( |$)'; then
@@ -468,6 +514,8 @@ fi
 
 # ------------------------------------------------------------------ summary
 sum=$(awk '{s+=$1} END{print s+0}' "$TOTAL")
+STATUS=0
+cut -f2 "$ACTIONS" | grep -qxE 'failed|refused' && STATUS=1
 FREE_END=$(free_kb)
 
 # true, false, or null when no folder needed the check. (A function, because
@@ -484,7 +532,7 @@ if [ "$JSON" = 1 ]; then
     "$(open_state_json)" "$(json_num "$FREE_START")" "$(json_num "$FREE_END")" "$sum"
   printf '"actions":%s,' "$(json_array "$ACTIONS" "target:s action:s kb:n path:s detail:s")"
   printf '"left_alone":%s}\n' "$(json_array "$SKIPS" "target:s reason:s path:s")"
-  exit 0
+  exit "$STATUS"
 fi
 
 if [ -s "$SKIPS" ]; then
@@ -503,3 +551,5 @@ else
   echo "a real run would remove at least: $(hr "$sum") (plus what the tool commands free; their current cache sizes are shown above)"
   echo "nothing was deleted. Review the list above, then run again with --apply."
 fi
+[ -n "$PROCS_NOTE" ] && echo "$PROCS_NOTE"
+exit "$STATUS"

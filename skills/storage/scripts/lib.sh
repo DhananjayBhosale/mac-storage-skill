@@ -40,6 +40,8 @@ with_timeout() {
     trap 'kill "$_sleep" 2>/dev/null; exit 0' TERM
     sleep "$_t" & _sleep=$!
     wait "$_sleep"
+    # Stop the command's own child processes too (one level), then the command.
+    pkill -TERM -P "$_cmd" 2>/dev/null
     kill "$_cmd" 2>/dev/null
   ) >/dev/null 2>&1 &
   _watch=$!
@@ -76,6 +78,17 @@ set_paths() {
 # Tool caches that rebuild or download again on their own, by folder name. They
 # are looked for in both the macOS and the XDG cache folders.
 DEV_CACHE_NAMES="electron electron-builder node-gyp pnpm typescript"
+
+# phys PATH - print PATH with every symbolic link resolved (the folder itself for a
+# folder, its parent folder for anything else). Fails when it cannot be resolved.
+phys() {
+  if [ -d "$1" ]; then (cd "$1" 2>/dev/null && pwd -P)
+  else _pd=$(cd "$(dirname "$1")" 2>/dev/null && pwd -P) || return 1; printf '%s/%s\n' "$_pd" "$(basename "$1")"
+  fi
+}
+
+# child_or_below DIR PATH - true when PATH is inside DIR, at any depth.
+child_or_below() { case "$2" in "$1"/?*) return 0 ;; esac; return 1; }
 
 # child_of DIR PATH - true when PATH is exactly DIR/<one name>.
 child_of() {
