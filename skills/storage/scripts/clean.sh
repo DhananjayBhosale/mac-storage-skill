@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # clean.sh - clear shared developer caches that rebuild on their own.
-# DRY RUN BY DEFAULT: without --apply it only prints what it would remove.
+# DRY RUN BY DEFAULT: without --apply --yes it only prints what it would remove.
 #
-# Usage: clean.sh [--apply] [--only a,b] [--skip a,b] [--idle-hours H]
+# Usage: clean.sh [--apply --yes] [--only a,b] [--skip a,b] [--idle-hours H]
 #                 [--json] [--verbose] [--list] [--version]
 #
-#   --apply         Really delete. Without it this is a dry run.
+#   --apply --yes   Really delete. --apply refuses without --yes: pass --yes only
+#                   after the user has seen the dry run and said yes.
 #   --only a,b      Run only these targets (see --list).
 #   --skip a,b      Run every target except these.
 #   --idle-hours H  Leave anything written in the last H hours (default 8, minimum 1).
@@ -28,6 +29,7 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd -P)
 . "$SCRIPT_DIR/lib.sh"
 
 APPLY=0
+YES=0
 IDLE_HOURS=8
 ONLY=""
 SKIP=""
@@ -65,6 +67,7 @@ need_arg() { [ $# -ge 2 ] && [ -n "$2" ] || { echo "clean.sh: $1 needs a value" 
 while [ $# -gt 0 ]; do
   case "$1" in
     --apply) APPLY=1; shift ;;
+    --yes) YES=1; shift ;;
     --only) need_arg "$@"; ONLY=$2; shift 2 ;;
     --skip) need_arg "$@"; SKIP=$2; shift 2 ;;
     --idle-hours) need_arg "$@"; IDLE_HOURS=$2; shift 2 ;;
@@ -72,7 +75,7 @@ while [ $# -gt 0 ]; do
     --verbose) VERBOSE=1; shift ;;
     --list) list_targets; exit 0 ;;
     --version) echo "storage-skill clean.sh $STORAGE_SKILL_VERSION"; exit 0 ;;
-    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "clean.sh: unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -80,6 +83,11 @@ done
 is_uint "$IDLE_HOURS" || { echo "clean.sh: --idle-hours needs a whole number" >&2; exit 2; }
 [ "$IDLE_HOURS" -ge 1 ] || { echo "clean.sh: --idle-hours must be at least 1" >&2; exit 2; }
 IDLE_MIN=$((IDLE_HOURS * 60))
+
+if [ "$APPLY" = 1 ] && [ "$YES" = 0 ]; then
+  echo "clean.sh: --apply needs --yes. Run the dry run first, show it to the user, and add --yes only after they say yes." >&2
+  exit 2
+fi
 
 case "${HOME:-}" in /?*) ;; *) echo "clean.sh: HOME is not set to an absolute path" >&2; exit 2 ;; esac
 HOME=${HOME%/}
@@ -247,7 +255,7 @@ run_cmd() {
 }
 
 FREE_START=$(free_kb)
-if [ "$APPLY" = 1 ]; then out "mode: APPLY (deleting)"; else out "mode: dry run (nothing is deleted; pass --apply to delete)"; fi
+if [ "$APPLY" = 1 ]; then out "mode: APPLY (deleting)"; else out "mode: dry run (nothing is deleted; pass --apply --yes to delete)"; fi
 out "free before: $(hr "$FREE_START")   idle guard: ${IDLE_HOURS}h"
 out ""
 
@@ -549,7 +557,7 @@ if [ "$APPLY" = 1 ]; then
   echo "free before: $(hr "$FREE_START")   free after: $(hr "$FREE_END")"
 else
   echo "a real run would remove at least: $(hr "$sum") (plus what the tool commands free; their current cache sizes are shown above)"
-  echo "nothing was deleted. Review the list above, then run again with --apply."
+  echo "nothing was deleted. Review the list above; to delete it, run again with --apply --yes."
 fi
 [ -n "$PROCS_NOTE" ] && echo "$PROCS_NOTE"
 exit "$STATUS"

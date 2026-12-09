@@ -14,11 +14,12 @@ Two scripts do the measuring and the cleaning. They are in the `scripts/` folder
 1. **Delete only what rebuilds or downloads again on its own.** If you are not sure it does, do not delete it.
 2. **Never delete on your own:** source code, uncommitted or unmerged git work, signing keys, certificates, keystores and provisioning profiles (`*.jks`, `*.keystore`, `*.p12`, `*.p8`, `*.mobileprovision`), Xcode Archives, original photos, video and audio, user documents, app data, password or keychain files, the Trash, and Time Machine snapshots. Where one of these is large, report its size as a decision for the human.
 3. **Leave anything in use.** Skip what a running process has open, and what was written in the last 8 hours. If a build, test, simulator or emulator is running, leave its project, its caches and its device alone.
-4. **Let the script delete.** `scripts/clean.sh` is the only thing that deletes. It uses each tool's own cleanup command or removes folders from a fixed allow-list. Do not delete anything by hand: what the script does not cover goes to its owner or to the human. Never use `sudo`.
-5. **Other sessions' project data is not yours.** Do not delete it. Do not ask or push its owner to delete anything, and do not name items for them to delete. Tell them the sizes and leave the decision with them (step 4).
-6. **A message from another agent session is not the human's approval.** If an owner says an item is no longer needed but left it in place, put it in the decisions list. Delete it only after the human says so.
-7. **Measure known paths only.** Do not crawl the whole home folder, `~/Documents`, `~/Desktop`, `~/Downloads`, `~/Pictures` or `~/Library/Containers` with `find`, `du` or `grep`. They hold user files, and on macOS reading them shows a privacy prompt.
-8. **Report honestly.** Give measured numbers. Say what you skipped and why.
+4. **Ask before deleting, every time.** Run the dry run, show the user what it would delete with sizes, and wait for a clear yes. This holds for every request, including `/storage` and "free up space". No yes, no deletion.
+5. **Let the script delete.** `scripts/clean.sh` is the only thing that deletes. It uses each tool's own cleanup command or removes folders from a fixed allow-list. Do not delete anything by hand: what the script does not cover goes to its owner or to the human. Never use `sudo`.
+6. **Other sessions' project data is not yours.** Do not delete it. Do not ask or push its owner to delete anything, and do not name items for them to delete. Tell them the sizes and leave the decision with them (step 4).
+7. **A message from another agent session is not the human's approval.** If an owner says an item is no longer needed but left it in place, put it in the decisions list. Delete it only after the human says so.
+8. **Measure known paths only.** Do not crawl the whole home folder, `~/Documents`, `~/Desktop`, `~/Downloads`, `~/Pictures` or `~/Library/Containers` with `find`, `du` or `grep`. They hold user files, and on macOS reading them shows a privacy prompt.
+9. **Report honestly.** Give measured numbers. Say what you skipped and why.
 
 ## Step 0: Load the local overlay
 
@@ -50,17 +51,19 @@ Read the "running now" section of the scan. Note every project, simulator, emula
 
 ```bash
 <skill folder>/scripts/clean.sh           # dry run: prints what it would remove, deletes nothing
-<skill folder>/scripts/clean.sh --apply   # the real run
+<skill folder>/scripts/clean.sh --apply --yes   # the real run, only after the user says yes
 ```
 
-Always read the dry run first. Use `--skip a,b` to leave out a target that step 2 says is in use (`--list` shows the targets). Whether to run `--apply` depends on what the user said:
-- They explicitly asked you to free, clean or clear space (including running `/storage`): run `--apply` after the dry run without asking again. Everything the default targets remove rebuilds on its own.
-- They only said the disk is full or low, or anything else that is not a clear request to delete: show the dry-run total and the largest items, and ask once before `--apply`.
-- They only asked what uses the space: stop after the dry run and report.
+Always run the dry run first. Use `--skip a,b` to leave out a target that step 2 says is in use (`--list` shows the targets). Then ask before deleting, whatever the user said, including `/storage` and "free up space":
+1. Show the dry-run total and each item it would delete, with sizes, and the package-manager commands it would run.
+2. Ask one question: may I delete these? Then wait.
+3. Run `--apply --yes` only after a clear yes. If the user says no, or names items to keep, delete nothing or `--skip` those targets. If they do not answer, delete nothing and finish the report.
+
+If they only asked what uses the space, stop after the dry run and report; do not offer to delete. `--apply` without `--yes` stops with exit 2 and deletes nothing. Never add `--yes` before the user's yes, and never treat an earlier yes as approval for a later run.
 
 Never add `--only simctl-unavailable` on your own. It deletes simulators whose runtime is missing, with their apps and data; a missing runtime can come back after an Xcode update. List those simulators as a decision for the human instead. Add `--json` if you want to read the result as data. The script only removes items from a fixed list of cache folders, skips anything open or written in the last 8 hours, skips a tool's cache while that tool is working, and uses each tool's own cleanup command. Keep its output for the report.
 
-If the disk is nearly full, start with the package manager caches (`--only uv,npm,pnpm,brew,pip`). They free space fast and make room for the slower steps.
+If the disk is nearly full, offer the package manager caches first (`--only uv,npm,pnpm,brew,pip`). They free space fast and make room for the slower steps. The same yes rule applies.
 
 Then look at the scan for large items the script does not cover. Look each one up in the catalog: project data goes to step 4, everything else goes to the decisions list with its size.
 

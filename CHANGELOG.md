@@ -19,7 +19,8 @@
 - The Gradle build cache is skipped while any Gradle build or daemon runs, or while a process has it open.
 - Docker is cleaned only on a local engine (never a remote `DOCKER_HOST` or context) and not while it builds or pulls.
 - Tool commands are skipped when their cache is empty.
-- `SKILL.md`: only the script deletes; the agent no longer removes uncovered caches by hand. When the user asks to free space, the agent applies after the dry run; when they only ask what uses space, it stops at the dry run.
+- `SKILL.md`: only the script deletes; the agent no longer removes uncovered caches by hand. The agent always shows the dry run with sizes and waits for the user's yes before deleting, even for `/storage` or "free up space"; when they only ask what uses space, it stops at the dry run.
+- `clean.sh --apply` refuses (exit 2) unless `--yes` is also given, so a delete needs an explicit confirmation step.
 - The owner message says it is not a request from the user, that doing nothing is fine, and never to remove uncommitted or unmerged work.
 - Catalog: "you" is now "script", "owner", "human" or "nobody"; Gradle wrapper versions and unknown cache entries are human decisions.
 - The open-file snapshot (`lsof`) is taken only when a folder is about to be removed, which makes runs that only call tool commands much faster.
@@ -31,7 +32,7 @@
 ### Fixed (independent review, round 1)
 - The open-file check missed open folders when a parent folder or the home folder was a symlink (`lsof` prints physical paths). Both the path and its resolved form are checked now.
 - `simctl-unavailable` deleted simulators, with their apps and data, in every default run. It now runs only with `--only simctl-unavailable`.
-- The skill let an agent apply after a mere "my disk is full". It now applies without asking only on a clear request to free space; otherwise it shows the dry run and asks once.
+- The skill let an agent apply after a mere "my disk is full". It now always asks first (see Changed).
 - `dev-caches` silently skipped its folders when the home path had a space.
 - A failed `xcrun simctl list devices booted` was read as "nothing booted"; simulator caches are now skipped then.
 - The Gradle rule now cleans only a Gradle home inside the home folder, and "2 days" means 2 days (`find -mtime` counted 3); same fix for the 30-day DeviceSupport limit.

@@ -27,7 +27,7 @@ The rules are layered, so one mistake cannot delete the wrong thing:
 
 | Layer | What it does |
 |---|---|
-| Dry run by default | `clean.sh` prints what it would remove. Nothing is deleted without `--apply`. |
+| Dry run by default, and you say yes | `clean.sh` prints what it would remove. It deletes only with `--apply --yes`; `--apply` alone refuses (exit 2). The agent shows you the dry run with sizes and adds `--yes` only after you say yes. |
 | Fixed allow-list | A folder can be removed only if it is exactly one level below a known cache folder (`scripts/lib.sh`, `allowed_path`). Most rules name the folder exactly (`electron`, `node-gyp`, `org.swift.swiftpm`, ...). Four rules match a pattern instead: any folder inside Xcode's `DerivedData`, inside `CoreSimulator/Caches` and inside `* DeviceSupport`, and app-update downloads in `~/Library/Caches` (`*.ShipIt`, `*/org.sparkle-project.Sparkle`, and `*-updater` only when it holds electron-updater's `pending` folder). Paths with `..`, `.` or `//` are refused. The one exception is the Gradle build cache, where single entries 2 days old or more are deleted inside `build-cache-*`, and only when the Gradle home is inside your home folder. |
 | In-use checks | Folders: it skips symbolic links, anything a running process has open (from `lsof`, also when a parent folder or your home is a symlink) and anything written in the last 8 hours. Without `lsof` it removes no folders at all. Tool caches: it skips a tool while a process of that tool is working (judged from `ps`). |
 | Tools clean themselves | For package managers and Docker it runs the tool's own cleanup command instead of `rm`. Docker is cleaned only on a local engine, never a remote host. |
@@ -67,9 +67,9 @@ Decisions for you:
 - Playwright browsers: 2.0 GB. Needs `npx playwright install` afterwards.
 ```
 
-The agent writes this report from the scan, the output of `clean.sh --apply` and the owners' replies.
+The agent writes this report from the scan, the output of `clean.sh --apply --yes` and the owners' replies.
 
-When you clearly ask it to free or clean space (or run `/storage`), the agent runs the dry run, then `--apply` without asking again, because everything the default targets remove rebuilds on its own. If you only say the disk is full, it shows the dry-run total and asks once. If you only want to see what it would do, ask "what is using my disk?" or "show me what you would clean".
+The agent always asks before it deletes anything, even when you run `/storage` or say "free up space". It runs the dry run, shows you what it would delete with the sizes, and waits for your yes. If you say no, nothing is deleted and you still get the report. If you only ask "what is using my disk?", it reports and does not offer to delete.
 
 ## Install
 
@@ -142,14 +142,14 @@ scripts/scan.sh --roots "$HOME/Projects:$HOME/work" --extra "$HOME/big-folder"
 scripts/scan.sh --json > scan.json               # machine-readable
 
 scripts/clean.sh                                 # dry run: what it would remove
-scripts/clean.sh --apply                         # really delete
+scripts/clean.sh --apply --yes                   # really delete
 scripts/clean.sh --list                          # the cleanup targets
-scripts/clean.sh --apply --only brew,npm,uv
-scripts/clean.sh --apply --skip derived-data
+scripts/clean.sh --apply --yes --only brew,npm,uv
+scripts/clean.sh --apply --yes --skip derived-data
 scripts/clean.sh --json                          # dry run as JSON
 ```
 
-Exit status: 0 done, 1 something failed or was refused (see the `FAILED`/`REFUSED` lines), 2 bad usage, 3 another cleanup is running.
+Exit status: 0 done, 1 something failed or was refused (see the `FAILED`/`REFUSED` lines), 2 bad usage (including `--apply` without `--yes`), 3 another cleanup is running.
 
 ### JSON output
 
@@ -226,7 +226,7 @@ What the skill does with each location. "Script" means `clean.sh` cleans it. "Hu
 
 **Free space went up less than "removed about" says.** macOS can hold deleted data in local Time Machine snapshots, Finder counts "purgeable" space that `df` does not, swap grows under memory pressure, Docker Desktop shrinks its disk image later, and running builds keep writing. The report says which number is which.
 
-**Can I run it from cron or a scheduled agent?** `scan.sh` and the dry run, yes. `clean.sh --apply` is safe by design, but a scheduled run cannot message other sessions, so project data only appears in the report. Review dry runs for a while before you automate `--apply`.
+**Can I run it from cron or a scheduled agent?** `scan.sh` and the dry run, yes. Deleting needs your yes, so a scheduled agent should report the dry run and leave `--apply --yes` to you. A scheduled run also cannot message other sessions, so project data only appears in the report.
 
 **Does it work on Linux?** Yes. The Apple targets are skipped, and caches are found under `$XDG_CACHE_HOME` (usually `~/.cache`). CI runs the tests on Ubuntu and macOS.
 
@@ -268,7 +268,7 @@ tests/run.sh                     test runner (see CONTRIBUTING.md)
 
 - "In use" is judged from open files, running processes and recent writes.
 - The space a tool's own command frees is measured from its cache folder, or from free space when it has none, so it is approximate.
-- Running the scripts yourself: review the dry run before you pass `--apply`. Through an agent: ask it to show the dry run first if you want to review it (see "Use"). You are responsible for what you delete.
+- Running the scripts yourself: review the dry run before you pass `--apply --yes`. Through an agent: it shows you the dry run and waits for your yes (see "Use"). You are responsible for what you approve.
 
 ## License
 
